@@ -1,0 +1,25 @@
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+.env
+.env.local
+.env.*.local
+
+# local PostgreSQL cluster managed by server/scripts/postgres.mjs
+server/.pgdata/
+server/.pglog
+server/.pgsock/
+
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+
+npm-debug.log*
+*.log
+.DS_Store
+.idea/
+.vscode/

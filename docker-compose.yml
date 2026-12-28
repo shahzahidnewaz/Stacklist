@@ -1,0 +1,58 @@
+name: stacklist
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: stacklist-postgres
+    restart: unless-stopped
+    environment:
+      # The image superuser doubles as the schema owner and runs migrations.
+      POSTGRES_USER: stacklist_owner
+      POSTGRES_PASSWORD: stacklist_owner
+      POSTGRES_DB: stacklist
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      # Creates the unprivileged runtime role on first boot only.
+      - ./server/prisma/init-roles.sql:/docker-entrypoint-initdb.d/10-init-roles.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U stacklist_owner -d stacklist"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    container_name: stacklist-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: postgresql://stacklist_app:stacklist_app@postgres:5432/stacklist?schema=public
+      DIRECT_DATABASE_URL: postgresql://stacklist_owner:stacklist_owner@postgres:5432/stacklist?schema=public
+      CORS_ORIGIN: http://localhost:8080
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-change-me-access-secret-at-least-32-chars}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-change-me-refresh-secret-at-least-32-chars}
+      COOKIE_SECURE: "false"
+    ports:
+      - "3000:3000"
+
+  web:
+    build:
+      context: .
+      dockerfile: client/Dockerfile
+    container_name: stacklist-web
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "8080:80"
+
+volumes:
+  postgres-data:

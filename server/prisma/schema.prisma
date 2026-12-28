@@ -1,0 +1,276 @@
+// SRS v0.1 section 5.2, transcribed table by table.
+// CHECK constraints, partial unique indexes and the append-only grant on activities
+// are not expressible in Prisma; they live in the migration SQL.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// Two roles on purpose. `url` is the runtime role (stacklist_app) which owns nothing,
+// so the REVOKE on activities cannot be bypassed. `directUrl` is the owner role that
+// Prisma Migrate uses to create and alter tables.
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_DATABASE_URL")
+}
+
+enum SystemRole {
+  ADMIN
+  PROJECT_MANAGER
+  TEAM_MEMBER
+
+  @@map("system_role")
+}
+
+enum IssueType {
+  STORY
+  TASK
+  BUG
+
+  @@map("issue_type")
+}
+
+enum IssueStatus {
+  TO_DO
+  IN_PROGRESS
+  IN_REVIEW
+  DONE
+
+  @@map("issue_status")
+}
+
+enum Priority {
+  LOWEST
+  LOW
+  MEDIUM
+  HIGH
+  HIGHEST
+
+  @@map("priority")
+}
+
+enum Severity {
+  MINOR
+  MAJOR
+  CRITICAL
+  BLOCKER
+
+  @@map("severity")
+}
+
+enum SprintStatus {
+  PLANNED
+  ACTIVE
+  CLOSED
+
+  @@map("sprint_status")
+}
+
+model User {
+  id           BigInt   @id @default(autoincrement())
+  fullName     String   @map("full_name") @db.VarChar(120)
+  email        String   @unique @db.VarChar(254)
+  passwordHash String   @map("password_hash")
+  role         SystemRole @default(TEAM_MEMBER)
+  isActive     Boolean  @default(true) @map("is_active")
+  mustResetPw  Boolean  @default(true) @map("must_reset_pw")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  managedProjects  Project[]        @relation("ProjectManager")
+  memberships      ProjectMember[]
+  assignedIssues   Issue[]          @relation("IssueAssignee")
+  reportedIssues   Issue[]          @relation("IssueReporter")
+  createdLinks     IssueLink[]
+  comments         Comment[]
+  activities       Activity[]
+  refreshTokens    RefreshToken[]
+
+  @@map("users")
+}
+
+// Deviation from SRS 5.2: the DDL has no table for refresh tokens, but NFR-SEC-03
+// requires them stored hashed and revoked on deactivation. Added so that requirement
+// is enforceable; see docs/DECISIONS.md.
+model RefreshToken {
+  id        BigInt    @id @default(autoincrement())
+  userId    BigInt    @map("user_id")
+  tokenHash String    @unique @map("token_hash")
+  issuedAt  DateTime  @default(now()) @map("issued_at") @db.Timestamptz(6)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+  replacedBy String?  @map("replaced_by")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([userId, revokedAt], map: "refresh_tokens_user")
+  @@map("refresh_tokens")
+}
+
+model Project {
+  id              BigInt   @id @default(autoincrement())
+  key             String   @db.VarChar(10)
+  name            String   @db.VarChar(120)
+  description     String   @default("")
+  objectives      String   @default("")
+  startDate       DateTime @map("start_date") @db.Date
+  endDate         DateTime @map("end_date") @db.Date
+  managerId       BigInt   @map("manager_id")
+  nextIssueNumber Int      @default(1) @map("next_issue_number")
+  isArchived      Boolean  @default(false) @map("is_archived")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  manager    User            @relation("ProjectManager", fields: [managerId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  members    ProjectMember[]
+  issues     Issue[]
+  sprints    Sprint[]
+  activities Activity[]
+
+  @@map("projects")
+}
+
+model ProjectMember {
+  projectId BigInt   @map("project_id")
+  userId    BigInt   @map("user_id")
+  addedAt   DateTime @default(now()) @map("added_at") @db.Timestamptz(6)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user    User    @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([projectId, userId])
+  @@map("project_members")
+}
+
+model Issue {
+  id          BigInt      @id @default(autoincrement())
+  projectId   BigInt      @map("project_id")
+  number      Int
+  type        IssueType
+  title       String      @db.VarChar(200)
+  description String      @default("")
+  status      IssueStatus @default(TO_DO)
+  priority    Priority    @default(MEDIUM)
+  storyPoints Int?        @map("story_points") @db.SmallInt
+  assigneeId  BigInt?     @map("assignee_id")
+  reporterId  BigInt      @map("reporter_id")
+  backlogRank Decimal     @map("backlog_rank") @db.Decimal(20, 10)
+  version     Int         @default(1)
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime    @default(now()) @map("updated_at") @db.Timestamptz(6)
+  doneAt      DateTime?   @map("done_at") @db.Timestamptz(6)
+
+  project     Project        @relation(fields: [projectId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  assignee    User?          @relation("IssueAssignee", fields: [assigneeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  reporter    User           @relation("IssueReporter", fields: [reporterId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  bugDetails  BugDetails?
+  sprintLinks SprintIssue[]
+  comments    Comment[]
+  linksAsBug  IssueLink[]    @relation("BugLinks")
+  linksAsStory IssueLink[]   @relation("StoryLinks")
+
+  @@unique([projectId, number])
+  @@index([projectId, status, type, priority, assigneeId], map: "issues_filter")
+  @@index([projectId, backlogRank], map: "issues_rank")
+  // The GIN index on to_tsvector('simple', title) is created by the migration SQL;
+  // Prisma cannot express expression indexes.
+  @@map("issues")
+}
+
+model BugDetails {
+  issueId           BigInt   @id @map("issue_id")
+  environment       String   @db.VarChar(255)
+  stepsToReproduce  String   @map("steps_to_reproduce")
+  expectedResult    String   @map("expected_result")
+  actualResult      String   @map("actual_result")
+  severity          Severity
+
+  issue Issue @relation(fields: [issueId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@map("bug_details")
+}
+
+model IssueLink {
+  bugId     BigInt   @map("bug_id")
+  storyId   BigInt   @map("story_id")
+  createdBy BigInt   @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  bug   Issue @relation("BugLinks", fields: [bugId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  story Issue @relation("StoryLinks", fields: [storyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user  User  @relation(fields: [createdBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([bugId, storyId])
+  @@map("issue_links")
+}
+
+model Sprint {
+  id              BigInt       @id @default(autoincrement())
+  projectId       BigInt       @map("project_id")
+  name            String       @db.VarChar(80)
+  goal            String       @default("") @db.VarChar(255)
+  startDate       DateTime     @map("start_date") @db.Date
+  endDate         DateTime     @map("end_date") @db.Date
+  status          SprintStatus @default(PLANNED)
+  committedPoints Int?         @map("committed_points")
+  completedPoints Int?         @map("completed_points")
+  startedAt       DateTime?    @map("started_at") @db.Timestamptz(6)
+  closedAt        DateTime?    @map("closed_at") @db.Timestamptz(6)
+
+  project Project       @relation(fields: [projectId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  issues  SprintIssue[]
+
+  @@map("sprints")
+}
+
+model SprintIssue {
+  sprintId       BigInt    @map("sprint_id")
+  issueId        BigInt    @map("issue_id")
+  isOpen         Boolean   @default(true) @map("is_open")
+  addedAfterStart Boolean  @default(false) @map("added_after_start")
+  addedAt        DateTime  @default(now()) @map("added_at") @db.Timestamptz(6)
+  removedAt      DateTime? @map("removed_at") @db.Timestamptz(6)
+
+  sprint Sprint @relation(fields: [sprintId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  issue  Issue  @relation(fields: [issueId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([sprintId, issueId])
+  @@map("sprint_issues")
+}
+
+model Comment {
+  id        BigInt    @id @default(autoincrement())
+  issueId   BigInt    @map("issue_id")
+  authorId  BigInt    @map("author_id")
+  body      String
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  editedAt  DateTime? @map("edited_at") @db.Timestamptz(6)
+
+  issue  Issue @relation(fields: [issueId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  author User  @relation(fields: [authorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@map("comments")
+}
+
+model Activity {
+  id         BigInt   @id @default(autoincrement())
+  projectId  BigInt   @map("project_id")
+  entityType String   @map("entity_type") @db.VarChar(20)
+  entityId   BigInt   @map("entity_id")
+  actorId    BigInt   @map("actor_id")
+  action     String   @db.VarChar(40)
+  field      String?  @db.VarChar(40)
+  oldValue   String?  @map("old_value")
+  newValue   String?  @map("new_value")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  // SRS 5.2 declares no ON DELETE CASCADE anywhere, and 7.1 Q5 ("can an issue ever be
+  // deleted, and by whom?") is still open, so every relation restricts. Deleting a row
+  // that is still referenced fails loudly instead of destroying history.
+  project Project @relation(fields: [projectId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  actor   User    @relation(fields: [actorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([entityType, entityId, createdAt], map: "activities_entity")
+  // Partial index (WHERE field = 'status') is created by the migration SQL and cannot
+  // be declared here; it backs the burndown query.
+  @@map("activities")
+}
