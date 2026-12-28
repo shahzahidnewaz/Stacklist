@@ -238,6 +238,59 @@ describe('Auth', () => {
     expect(created.body.user.mustResetPw).toBe(true);
   });
 
+  it('blocks every other route until a temporary password is changed', async () => {
+    const { email } = await createUser({ mustResetPw: true });
+    const { body } = await login(email).expect(200);
+
+    const blocked = await request(app.getHttpServer())
+      .get('/api/v1/auth/admin/users')
+      .set('Authorization', `Bearer ${body.accessToken}`)
+      .expect(403);
+    expect(blocked.body.code).toBe('PASSWORD_RESET_REQUIRED');
+
+    const alsoBlocked = await request(app.getHttpServer())
+      .patch('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${body.accessToken}`)
+      .send({ fullName: 'Sneaky Rename' })
+      .expect(403);
+    expect(alsoBlocked.body.code).toBe('PASSWORD_RESET_REQUIRED');
+  });
+
+  it('allows the profile and password-change routes while a reset is pending', async () => {
+    const { email } = await createUser({ mustResetPw: true });
+    const { body } = await login(email).expect(200);
+
+    const profile = await request(app.getHttpServer())
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${body.accessToken}`)
+      .expect(200);
+    expect(profile.body.mustResetPw).toBe(true);
+  });
+
+  it('unlocks the account once the temporary password is replaced', async () => {
+    const { email } = await createUser({ mustResetPw: true, role: 'ADMIN' });
+    const { body } = await login(email).expect(200);
+
+    await request(app.getHttpServer())
+      .get('/api/v1/auth/admin/users')
+      .set('Authorization', `Bearer ${body.accessToken}`)
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/me/password')
+      .set('Authorization', `Bearer ${body.accessToken}`)
+      .send({ currentPassword: PASSWORD, newPassword: NEW_PASSWORD })
+      .expect(204);
+
+    const after = await login(email, NEW_PASSWORD).expect(200);
+    expect(after.body.user.mustResetPw).toBe(false);
+
+    await request(app.getHttpServer())
+      .get('/api/v1/auth/admin/users')
+      .set('Authorization', `Bearer ${after.body.accessToken}`)
+      .expect(200);
+  });
+
   it('refuses user administration to non-admins', async () => {
     const member = await createUser({ role: 'TEAM_MEMBER' });
     const { body } = await login(member.email).expect(200);

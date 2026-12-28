@@ -7,6 +7,7 @@ import { problems } from '../common/problem-details.exception';
 
 export const IS_PUBLIC_KEY = 'isPublic';
 export const ROLES_KEY = 'roles';
+export const ALLOW_PASSWORD_RESET_KEY = 'allowPasswordReset';
 
 export interface AuthenticatedUser {
   id: bigint;
@@ -64,10 +65,24 @@ export class RolesGuard {
 
 @Injectable()
 export class PasswordResetRequiredGuard {
+  constructor(private readonly reflector: Reflector) {}
+
   canActivate(context: ExecutionContext): boolean {
+    const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (isPublic) return true;
+
+    const allowed = this.reflector.getAllAndOverride<boolean>(ALLOW_PASSWORD_RESET_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (allowed) return true;
+
     const request = context.switchToHttp().getRequest<Request & { user?: AuthenticatedUser }>();
     if (request.user?.mustResetPw) {
-      throw problems.forbiddenRole('Set a new password before continuing.');
+      throw problems.passwordResetRequired();
     }
     return true;
   }

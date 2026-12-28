@@ -99,6 +99,14 @@ export const problems = {
     });
   },
 
+  passwordResetRequired() {
+    return new ProblemException(HttpStatus.FORBIDDEN, {
+      code: 'PASSWORD_RESET_REQUIRED',
+      title: 'Set a new password before continuing',
+      detail: 'This account still uses a temporary password. Change it to continue.',
+    });
+  },
+
   temporarilyLocked(retryAfterSeconds: number) {
     return new ProblemException(HttpStatus.TOO_MANY_REQUESTS, {
       code: 'TEMPORARILY_LOCKED',

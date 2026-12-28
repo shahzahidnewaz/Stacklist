@@ -35,6 +35,7 @@ import {
   UserResponse,
 } from './dto/auth.dto';
 import { CurrentUser, IS_PUBLIC_KEY, type AuthenticatedUser } from './jwt-auth.guard';
+import { AllowPasswordReset } from './allow-password-reset.decorator';
 import { Roles } from './roles.decorator';
 
 const REFRESH_COOKIE = 'stacklist_refresh';
@@ -93,6 +94,7 @@ export class AuthController {
   }
 
   @ApiBearerAuth()
+  @AllowPasswordReset()
   @Get('me')
   @ApiOperation({ summary: 'Current user profile' })
   @ApiResponse({ status: 200, type: UserResponse })
@@ -109,6 +111,7 @@ export class AuthController {
   }
 
   @ApiBearerAuth()
+  @AllowPasswordReset()
   @Post('me/password')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Change own password' })
