@@ -1,5 +1,19 @@
+import { HttpException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PasswordService } from './password.service';
+
+/** Reads the RFC 9457 body out of a ProblemException. */
+function problemOf(fn: () => void): { code: string; detail: string } {
+  try {
+    fn();
+  } catch (error) {
+    if (error instanceof HttpException) {
+      return error.getResponse() as { code: string; detail: string };
+    }
+    throw error;
+  }
+  throw new Error('Expected the password policy to reject this value');
+}
 
 describe('PasswordService (NFR-SEC-01)', () => {
   const service = new PasswordService(
@@ -15,19 +29,27 @@ describe('PasswordService (NFR-SEC-01)', () => {
   });
 
   it('rejects a password shorter than 8 characters', () => {
-    expect(() => service.assertMeetsPolicy('Ab1')).toThrow(/8-64/);
+    const problem = problemOf(() => service.assertMeetsPolicy('Ab1'));
+    expect(problem.code).toBe('VALIDATION_FAILED');
+    expect(problem.detail).toMatch(/8-64/);
   });
 
   it('rejects a password longer than 64 characters', () => {
-    expect(() => service.assertMeetsPolicy(`${'a1'.repeat(33)}`)).toThrow(/8-64/);
+    const problem = problemOf(() => service.assertMeetsPolicy('a1'.repeat(33)));
+    expect(problem.code).toBe('VALIDATION_FAILED');
+    expect(problem.detail).toMatch(/8-64/);
   });
 
   it('rejects a password with no digit', () => {
-    expect(() => service.assertMeetsPolicy('onlyletters')).toThrow(/letter and one digit/);
+    const problem = problemOf(() => service.assertMeetsPolicy('onlyletters'));
+    expect(problem.code).toBe('VALIDATION_FAILED');
+    expect(problem.detail).toMatch(/letter and one digit/);
   });
 
   it('rejects a password with no letter', () => {
-    expect(() => service.assertMeetsPolicy('12345678')).toThrow(/letter and one digit/);
+    const problem = problemOf(() => service.assertMeetsPolicy('12345678'));
+    expect(problem.code).toBe('VALIDATION_FAILED');
+    expect(problem.detail).toMatch(/letter and one digit/);
   });
 
   it('hashes with Argon2id at the configured cost', async () => {
