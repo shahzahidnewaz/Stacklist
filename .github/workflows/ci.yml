@@ -1,0 +1,153 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    # NFR-OPS-01: the k6 suite runs nightly, not on every pull request.
+    - cron: '0 2 * * *'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_ENV: test
+  DATABASE_URL: postgresql://stacklist_app:stacklist_app@localhost:5432/stacklist?schema=public
+  DIRECT_DATABASE_URL: postgresql://stacklist_owner:stacklist_owner@localhost:5432/stacklist?schema=public
+  JWT_ACCESS_SECRET: ci-access-secret-at-least-32-characters-long
+  JWT_REFRESH_SECRET: ci-refresh-secret-at-least-32-characters-long
+  CORS_ORIGIN: http://localhost:5173
+
+jobs:
+  verify:
+    name: Lint, typecheck, unit and API tests
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: stacklist_owner
+          POSTGRES_PASSWORD: stacklist_owner
+          POSTGRES_DB: stacklist
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The runtime role must exist before migrations and must not own the tables,
+      # so the REVOKE on activities (BR-12) is enforceable in CI too.
+      - name: Create the unprivileged runtime role
+        run: psql "$DIRECT_DATABASE_URL" -v ON_ERROR_STOP=1 -f server/prisma/init-roles.sql
+        env:
+          PGPASSWORD: stacklist_owner
+
+      - name: Generate Prisma client
+        run: npm run db:generate -w server
+
+      - name: Apply migrations
+        run: npm run db:migrate -w server
+
+      - name: Verify schema constraints against real PostgreSQL
+        run: npx tsx prisma/verify-schema.ts
+        working-directory: server
+
+      - name: Seed
+        run: npm run db:seed -w server
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm run test:unit -w server
+
+      - name: API tests
+        run: npm run test:e2e -w server
+
+      - name: Build
+        run: npm run build
+
+  smoke:
+    name: Playwright smoke tests
+    runs-on: ubuntu-latest
+    needs: verify
+    if: github.event_name != 'schedule'
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: stacklist_owner
+          POSTGRES_PASSWORD: stacklist_owner
+          POSTGRES_DB: stacklist
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Create the unprivileged runtime role
+        run: psql "$DIRECT_DATABASE_URL" -v ON_ERROR_STOP=1 -f server/prisma/init-roles.sql
+        env:
+          PGPASSWORD: stacklist_owner
+
+      - name: Prepare database
+        run: |
+          npm run db:generate -w server
+          npm run db:migrate -w server
+          npm run db:seed -w server
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+
+      - name: Run smoke tests
+        run: npm run test:e2e
+
+  # NFR-PERF-01 to 05 need the board, backlog and report endpoints, so this job
+  # activates once K6_TARGET_URL points at a deployment that serves them.
+  performance:
+    name: k6 performance suite
+    runs-on: ubuntu-latest
+    if: github.event_name == 'schedule' && vars.K6_TARGET_URL != ''
+    env:
+      K6_TARGET_URL: ${{ vars.K6_TARGET_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install k6
+        run: |
+          curl -fsSL https://github.com/grafana/k6/releases/download/v0.54.0/k6-v0.54.0-linux-amd64.tar.gz \
+            | tar -xz --strip-components=1 -C /usr/local/bin k6-v0.54.0-linux-amd64/k6
+      - name: Run the suite
+        run: k6 run tests/k6/issues.js

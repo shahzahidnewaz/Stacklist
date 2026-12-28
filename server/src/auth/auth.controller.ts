@@ -17,6 +17,13 @@ import type { CookieOptions, Request, Response } from 'express';
 import { ConfigService } from '@nestjs/config';
 import { problems } from '../common/problem-details.exception';
 import { AuthService, type AuthResult } from './auth.service';
+
+/** Strips the refresh token: it is delivered only in the HttpOnly cookie. */
+function withoutRefreshToken(result: AuthResult): Omit<AuthResult, 'refreshToken'> {
+  const { refreshToken, ...body } = result;
+  void refreshToken;
+  return body;
+}
 import {
   ChangePasswordDto,
   CreateUserDto,
@@ -55,8 +62,7 @@ export class AuthController {
   ): Promise<Omit<AuthResult, 'refreshToken'>> {
     const result = await this.auth.login(dto);
     this.setRefreshCookie(res, result.refreshToken);
-    const { refreshToken: _omitted, ...body } = result;
-    return body;
+    return withoutRefreshToken(result);
   }
 
   @Public()
@@ -74,8 +80,7 @@ export class AuthController {
 
     const result = await this.auth.refresh(presented);
     this.setRefreshCookie(res, result.refreshToken);
-    const { refreshToken: _omitted, ...body } = result;
-    return body;
+    return withoutRefreshToken(result);
   }
 
   @Public()
