@@ -70,7 +70,34 @@ than generated. Prisma cannot express:
 `prisma migrate diff` reports **no drift** between `schema.prisma` and the database, so
 the two describe the same shape.
 
-### 2.3 Fixed key and sprint rules
+### 2.3 Issue keys are allocated atomically
+
+`POST /projects/{key}/issues` allocates the next number with a single
+`UPDATE projects SET next_issue_number = next_issue_number + 1 ... RETURNING`, inside
+the same transaction that inserts the issue. A read-then-write would let two concurrent
+requests pick the same number and collide on the `(project_id, number)` unique
+constraint; an API test fires 20 simultaneous creations and asserts 20 distinct
+consecutive keys.
+
+### 2.4 Version conflicts return the current issue
+
+A `PATCH /issues/{key}` without `If-Match` is rejected with 428. When the version does
+not match, the response is a 409 carrying the current issue and the list of fields that
+differ, so the client can show what changed instead of only "conflict".
+
+### 2.5 Backlog ranking is fractional
+
+Reordering writes only the moved issue, taking the midpoint between its new neighbours,
+so a drag never rewrites the whole backlog. `backlog_rank` is `NUMERIC(20,10)`, which
+leaves room for repeated subdivision before a rebalance is needed.
+
+### 2.6 Non-members get 404, never 403
+
+A project or issue the caller is not a member of returns 404, so membership cannot be
+probed by comparing responses. Administrators are not an exception: they administer
+users, not client work, and see only projects they belong to.
+
+### 2.7 Fixed key and sprint rules
 
 - Project keys match `^[A-Z]{2,10}$` — letters only, no digits.
 - A sprint runs exactly 14 days: `end_date = start_date + 13`, enforced by a `CHECK`.
@@ -114,14 +141,25 @@ database table is required before adding a second instance.
 
 The intended limit is 10 requests per minute per IP, in addition to the per-account
 lockout. Only the per-account lockout is implemented. It is not blocked on any design
-decision — it needs rate-limiting middleware, which was out of scope for the
-foundation milestone.
+decision — it needs rate-limiting middleware, which has not been built yet.
 
-### 4.3 k6 thresholds are inert until the issue endpoints exist
+### 4.3 k6 thresholds only cover the profile endpoint so far
 
-`tests/k6/issues.js` authenticates and exercises `/auth/me`, which works. The issue-list
-and search requests it tags return 404 until those routes are built, and the CI
-performance job only runs when `K6_TARGET_URL` is set.
+`tests/k6/issues.js` authenticates and exercises `/auth/me`, which works. It also tags
+the issue-list and search requests, but the CI performance job only runs when
+`K6_TARGET_URL` is set, so the latency thresholds are not yet enforced anywhere.
+
+### 4.4 Optimistic locking conflicts are not re-applied automatically
+
+A `409 VERSION_CONFLICT` returns the current issue and the fields that differ, and the
+issue detail screen tells the user to reload and re-apply. It does not merge
+non-overlapping edits, which would need per-field comparison on the client.
+
+### 4.5 The client keeps the access token in memory only
+
+Session state is restored on reload by calling `/auth/refresh`, which reads the HttpOnly
+cookie. A full page reload therefore costs one extra round trip, and a browser with
+cookies disabled will be signed out on every reload.
 
 ---
 

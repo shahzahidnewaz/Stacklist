@@ -2,18 +2,20 @@
 
 Agile project and issue management, Jira-style.
 
-**Status: milestone 1 — foundation.** The database, authentication and the toolchain
-are complete and verified. Projects, issues, sprints, the board and reports are
-specified but not yet built.
+**Status: milestone 2 — projects and issues.** The database, authentication, project
+management and the issue lifecycle are complete and verified. Sprints, the board and
+reports are not yet built.
 
 | Area | State |
 | ---- | ----- |
 | PostgreSQL 16 schema | done, verified against a live database |
 | Seed data | done, deterministic, self-checking |
-| Auth | done — 17 API tests, 18 unit tests |
+| Auth | done, including enforced first-login password reset |
+| Projects and membership | done |
+| Issues: create, edit, workflow, backlog ranking, search | done |
 | Health and readiness probes | done |
-| Lint, typecheck, CI, Docker, Playwright, k6 | scaffolded and wired |
-| Projects, issues, sprints, board, reports | not started |
+| Lint, typecheck, CI, Docker, Playwright, k6 | wired |
+| Sprints, board, comments, activity feed, reports | not started |
 
 Read [`docs/DECISIONS.md`](docs/DECISIONS.md) for the design decisions and known
 limitations.
@@ -92,8 +94,8 @@ npm run dev:client    # SPA on http://localhost:5173
 
 ```bash
 npm run test:unit -w server      # 18 unit tests
-npm run test:e2e  -w server      # 17 API tests against real PostgreSQL
-npm run test:e2e                 # Playwright smoke tests
+npm run test:e2e  -w server      # 86 API tests against real PostgreSQL
+npm run test:e2e                 # 5 Playwright browser tests
 npm run test:k6                  # needs k6 installed
 ```
 
@@ -112,13 +114,15 @@ server/
   prisma/seed.ts                deterministic dataset + self-check
   prisma/verify-schema.ts       constraint proof against a live database
   src/auth/                     authentication and user administration
-  src/common/                   RFC 9457 problem details
+  src/common/                   RFC 9457 problem details, DTO transforms
+  src/projects/                 project CRUD and membership
+  src/issues/                   issue lifecycle, optimistic locking, ranking, search
   src/health/                   /health, /ready
   scripts/postgres.mjs          local PostgreSQL 16 without Docker
 client/
-  src/api/                      fetch wrapper, single-flight token refresh
-  src/auth/                     session context and route guard
-  src/pages/                    sign-in and the authenticated shell
+  src/api/                      fetch wrapper, token refresh, typed hooks
+  src/auth/                     session context with reload restore, route guard
+  src/pages/                    sign-in, projects, backlog, issue detail
 tests/
   playwright/                   smoke tests
   k6/                           performance suite
