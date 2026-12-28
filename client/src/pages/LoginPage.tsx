@@ -15,8 +15,8 @@ export function LoginPage() {
     setError(null);
 
     try {
-      await login(email, password);
-      navigate('/projects', { replace: true });
+      const signedIn = await login(email, password);
+      navigate(signedIn.mustResetPw ? '/change-password' : '/projects', { replace: true });
     } catch (caught) {
       if (caught instanceof ApiError) {
         setError(caught.problem.detail ?? caught.problem.title);

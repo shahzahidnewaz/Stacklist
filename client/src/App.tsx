@@ -1,6 +1,9 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { LoginPage } from './pages/LoginPage';
 import { ProjectsPage } from './pages/ProjectsPage';
+import { ProjectPage } from './pages/ProjectPage';
+import { IssuePage } from './pages/IssuePage';
+import { ChangePasswordPage } from './pages/ChangePasswordPage';
 import { RequireAuth } from './auth/RequireAuth';
 
 export function App() {
@@ -8,10 +11,34 @@ export function App() {
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route
+        path="/change-password"
+        element={
+          <RequireAuth>
+            <ChangePasswordPage />
+          </RequireAuth>
+        }
+      />
+      <Route
         path="/projects"
         element={
           <RequireAuth>
             <ProjectsPage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/projects/:key"
+        element={
+          <RequireAuth>
+            <ProjectPage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/issues/:key"
+        element={
+          <RequireAuth>
+            <IssuePage />
           </RequireAuth>
         }
       />

@@ -326,19 +326,23 @@ export class IssuesService {
       throw problems.unprocessable('An issue cannot be ranked relative to itself.', { field: 'issueKey' });
     }
 
-    const before = dto.beforeKey
-      ? anchor
-      : await this.prisma.issue.findFirst({
-          where: { projectId: project.id, backlogRank: { lt: anchor.backlogRank } },
-          orderBy: { backlogRank: 'desc' },
-        });
 
-    const after = dto.beforeKey
-      ? await this.prisma.issue.findFirst({
-          where: { projectId: project.id, backlogRank: { gt: anchor.backlogRank }, id: { not: moved.id } },
-          orderBy: { backlogRank: 'asc' },
-        })
-      : anchor;
+
+    const [before, after] = dto.beforeKey
+      ? [
+          await this.prisma.issue.findFirst({
+            where: { projectId: project.id, backlogRank: { lt: anchor.backlogRank }, id: { not: moved.id } },
+            orderBy: { backlogRank: 'desc' },
+          }),
+          anchor,
+        ]
+      : [
+          anchor,
+          await this.prisma.issue.findFirst({
+            where: { projectId: project.id, backlogRank: { gt: anchor.backlogRank }, id: { not: moved.id } },
+            orderBy: { backlogRank: 'asc' },
+          }),
+        ];
 
     const next = this.midpoint(before?.backlogRank ?? null, after?.backlogRank ?? null);
 
@@ -533,7 +537,15 @@ export class IssuesService {
       backlogRank: issue.backlogRank.toString(),
       version: issue.version,
       sprint: sprint ? { id: sprint.id.toString(), name: sprint.name } : null,
-      bugDetails: issue.bugDetails,
+      bugDetails: issue.bugDetails
+        ? {
+            environment: issue.bugDetails.environment,
+            stepsToReproduce: issue.bugDetails.stepsToReproduce,
+            expectedResult: issue.bugDetails.expectedResult,
+            actualResult: issue.bugDetails.actualResult,
+            severity: issue.bugDetails.severity,
+          }
+        : null,
       createdAt: issue.createdAt.toISOString(),
       updatedAt: issue.updatedAt.toISOString(),
       doneAt: issue.doneAt ? issue.doneAt.toISOString() : null,

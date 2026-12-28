@@ -5,6 +5,13 @@ export interface ProblemDetails {
   code: string;
   detail?: string;
   retryAfter?: number;
+  field?: string;
+  errors?: Record<string, string>;
+  issue?: unknown;
+  changedSince?: string[];
+  from?: string;
+  to?: string;
+  allowed?: number[];
 }
 
 export class ApiError extends Error {

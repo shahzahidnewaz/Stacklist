@@ -1,5 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
+import { randomBytes } from 'node:crypto';
 import request from 'supertest';
 import { createTestApp } from './setup-app';
 
@@ -20,7 +21,7 @@ describe('Projects', () => {
   const uniqueKey = () => {
     const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
     let key = '';
-    for (const byte of require('node:crypto').randomBytes(8)) key += alphabet[byte % alphabet.length];
+    for (const byte of randomBytes(8)) key += alphabet[byte % alphabet.length];
     return key.slice(0, 10);
   };
 

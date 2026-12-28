@@ -1,20 +1,22 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
 import { apiRequest, setAccessToken } from '../api/client';
-
-export interface User {
-  id: string;
-  email: string;
-  fullName: string;
-  role: 'ADMIN' | 'PROJECT_MANAGER' | 'TEAM_MEMBER';
-  isActive: boolean;
-  mustResetPw: boolean;
-}
+import type { User } from '../api/types';
 
 interface AuthContextValue {
   user: User | null;
+  isReady: boolean;
   isLoading: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<User>;
   logout: () => Promise<void>;
+  clearMustResetPw: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -28,7 +30,36 @@ interface LoginResponse {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
+  const [isReady, setIsReady] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function restore() {
+      try {
+        const refreshed = await apiRequest<LoginResponse>('/auth/refresh', {
+          method: 'POST',
+          body: '{}',
+        });
+        if (cancelled) return;
+        setAccessToken(refreshed.accessToken);
+        setUser(refreshed.user);
+      } catch {
+        if (!cancelled) {
+          setAccessToken(null);
+          setUser(null);
+        }
+      } finally {
+        if (!cancelled) setIsReady(true);
+      }
+    }
+
+    void restore();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const login = useCallback(async (email: string, password: string) => {
     setIsLoading(true);
@@ -39,6 +70,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
       setAccessToken(result.accessToken);
       setUser(result.user);
+      return result.user;
     } finally {
       setIsLoading(false);
     }
@@ -53,9 +85,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const clearMustResetPw = useCallback(() => {
+    setUser((current) => (current ? { ...current, mustResetPw: false } : current));
+  }, []);
+
   const value = useMemo(
-    () => ({ user, isLoading, login, logout }),
-    [user, isLoading, login, logout],
+    () => ({ user, isReady, isLoading, login, logout, clearMustResetPw }),
+    [user, isReady, isLoading, login, logout, clearMustResetPw],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
