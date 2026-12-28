@@ -18,7 +18,6 @@ import { ConfigService } from '@nestjs/config';
 import { problems } from '../common/problem-details.exception';
 import { AuthService, type AuthResult } from './auth.service';
 
-/** Strips the refresh token: it is delivered only in the HttpOnly cookie. */
 function withoutRefreshToken(result: AuthResult): Omit<AuthResult, 'refreshToken'> {
   const { refreshToken, ...body } = result;
   void refreshToken;
@@ -52,10 +51,10 @@ export class AuthController {
   @Public()
   @Post('login')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Sign in with email and password (FR-AUTH-01)' })
+  @ApiOperation({ summary: 'Sign in with email and password' })
   @ApiResponse({ status: 200, type: LoginResponse })
   @ApiResponse({ status: 401, description: 'INVALID_CREDENTIALS — same message for unknown email and wrong password' })
-  @ApiResponse({ status: 429, description: 'TEMPORARILY_LOCKED after 5 failures in 15 minutes (FR-AUTH-04)' })
+  @ApiResponse({ status: 429, description: 'TEMPORARILY_LOCKED after 5 failures in 15 minutes' })
   async login(
     @Body() dto: LoginDto,
     @Res({ passthrough: true }) res: Response,
@@ -68,7 +67,7 @@ export class AuthController {
   @Public()
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Rotate the refresh token (NFR-SEC-02)' })
+  @ApiOperation({ summary: 'Rotate the refresh token' })
   @ApiResponse({ status: 200, type: LoginResponse })
   async refresh(
     @Req() req: Request,
@@ -86,18 +85,16 @@ export class AuthController {
   @Public()
   @Post('logout')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: 'Revoke the refresh token (FR-AUTH-01)' })
+  @ApiOperation({ summary: 'Revoke the refresh token' })
   async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<void> {
     const presented = req.cookies?.[REFRESH_COOKIE] as string | undefined;
     await this.auth.logout(presented);
     this.clearRefreshCookie(res);
   }
 
-  // --- FR-AUTH-03 ------------------------------------------------------------
-
   @ApiBearerAuth()
   @Get('me')
-  @ApiOperation({ summary: 'Current user profile (FR-AUTH-03)' })
+  @ApiOperation({ summary: 'Current user profile' })
   @ApiResponse({ status: 200, type: UserResponse })
   async me(@CurrentUser() user: AuthenticatedUser) {
     return this.auth.me(user.id);
@@ -105,7 +102,7 @@ export class AuthController {
 
   @ApiBearerAuth()
   @Patch('me')
-  @ApiOperation({ summary: 'Change display name (FR-AUTH-03)' })
+  @ApiOperation({ summary: 'Change display name' })
   @ApiResponse({ status: 200, type: UserResponse })
   async updateProfile(@CurrentUser() user: AuthenticatedUser, @Body() dto: UpdateProfileDto) {
     return this.auth.updateProfile(user.id, dto);
@@ -114,7 +111,7 @@ export class AuthController {
   @ApiBearerAuth()
   @Post('me/password')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: 'Change own password (FR-AUTH-03)' })
+  @ApiOperation({ summary: 'Change own password' })
   @ApiResponse({ status: 204 })
   @ApiResponse({ status: 400, description: 'CURRENT_PASSWORD_WRONG' })
   async changePassword(
@@ -124,12 +121,10 @@ export class AuthController {
     await this.auth.changePassword(user.id, dto);
   }
 
-  // --- FR-AUTH-02 ------------------------------------------------------------
-
   @ApiBearerAuth()
   @Roles('ADMIN')
   @Get('admin/users')
-  @ApiOperation({ summary: 'List users (FR-AUTH-02, admin only)' })
+  @ApiOperation({ summary: 'List users (admin only)' })
   async listUsers(@Query() query: ListUsersQueryDto) {
     return this.auth.listUsers(query.page, query.size);
   }
@@ -137,7 +132,7 @@ export class AuthController {
   @ApiBearerAuth()
   @Roles('ADMIN')
   @Get('admin/users/:id')
-  @ApiOperation({ summary: 'Get one user (FR-AUTH-02, admin only)' })
+  @ApiOperation({ summary: 'Get one user (admin only)' })
   @ApiResponse({ status: 200, type: UserResponse })
   async getUser(@Param('id') id: string) {
     return this.auth.getUser(parseUserId(id));
@@ -146,7 +141,7 @@ export class AuthController {
   @ApiBearerAuth()
   @Roles('ADMIN')
   @Post('admin/users')
-  @ApiOperation({ summary: 'Create a user with a temporary password (FR-AUTH-02, admin only)' })
+  @ApiOperation({ summary: 'Create a user with a temporary password (admin only)' })
   @ApiResponse({ status: 201, type: UserResponse })
   async createUser(@Body() dto: CreateUserDto) {
     return this.auth.createUser(dto);
@@ -155,7 +150,7 @@ export class AuthController {
   @ApiBearerAuth()
   @Roles('ADMIN')
   @Patch('admin/users/:id')
-  @ApiOperation({ summary: 'Set role, deactivate or reactivate (FR-AUTH-02, admin only)' })
+  @ApiOperation({ summary: 'Set role, deactivate or reactivate (admin only)' })
   @ApiResponse({ status: 200, type: UserResponse })
   async updateUser(
     @Param('id') id: string,
@@ -165,9 +160,6 @@ export class AuthController {
     return this.auth.updateUser(parseUserId(id), dto, actor.id);
   }
 
-  // --- Helpers ---------------------------------------------------------------
-
-  /** NFR-SEC-05: HttpOnly, SameSite=Strict, Secure when served over TLS. */
   private cookieOptions(): CookieOptions {
     return {
       httpOnly: true,
@@ -187,7 +179,6 @@ export class AuthController {
     });
   }
 
-  /** Express 5 deprecates maxAge on clearCookie: it always expires the cookie anyway. */
   private clearRefreshCookie(res: Response): void {
     res.clearCookie(REFRESH_COOKIE, this.cookieOptions());
   }

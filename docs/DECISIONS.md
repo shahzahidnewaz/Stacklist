@@ -1,0 +1,149 @@
+# Design decisions
+
+Why the foundation is built the way it is, and what is deliberately not done yet.
+
+---
+
+## 1. Additions
+
+### 1.1 `refresh_tokens` table
+
+The data model defines ten tables and none of them stores refresh tokens, yet the
+security requirements call for a 7-day refresh token that is rotated, stored hashed,
+and revoked immediately when an account is deactivated.
+
+**We added** a `refresh_tokens` table (`id`, `user_id`, `token_hash`, `issued_at`,
+`expires_at`, `revoked_at`, `replaced_by`).
+
+**Why:** neither "stored hashed" nor "revoked at once" can be satisfied without
+server-side state. The alternative — a stateless refresh JWT — cannot be revoked before
+it expires. This table is the minimum that makes both requirements enforceable.
+
+### 1.2 Two database roles
+
+The audit log must be append-only, enforced by database grants rather than application
+code.
+
+**We use** two roles rather than one:
+
+| Role              | Owns the tables | Used by                     |
+| ----------------- | --------------- | --------------------------- |
+| `stacklist_owner` | yes             | `prisma migrate`, the seed  |
+| `stacklist_app`   | no              | the running API             |
+
+**Why:** PostgreSQL lets a table's owner bypass its own grants, so a `REVOKE` against
+the owner is a no-op. If the API connected as the owner, the append-only rule would be
+unenforceable, and `verify-schema.ts` demonstrates this. Splitting the roles is what
+makes "the database refuses tampering" true rather than aspirational.
+
+---
+
+## 2. Deliberate choices
+
+### 2.1 No `ON DELETE CASCADE`
+
+Foreign keys are declared with bare `REFERENCES`, which means `NO ACTION` on both
+delete and update. There is no cascade anywhere, and whether an issue can ever be
+deleted — and by whom — is still an open product question.
+
+Prisma defaults `onUpdate` to `Cascade`, so `schema.prisma` states `onDelete: NoAction,
+onUpdate: NoAction` on every relation to match. Consequences:
+
+- Deleting a referenced row fails loudly instead of silently destroying history.
+- Deleting a project requires deleting its issues, sprints, members and activity first.
+- The seed truncates with one `TRUNCATE ... CASCADE` statement for speed.
+
+**Exception:** `refresh_tokens.user_id` uses `ON DELETE CASCADE`, because a refresh
+token has no meaning without its user and the table is ours rather than part of the
+shared data model.
+
+### 2.2 Hand-written migration SQL
+
+`server/prisma/migrations/20261101000000_init/migration.sql` is written by hand rather
+than generated. Prisma cannot express:
+
+- `CHECK` constraints (issue keys, story points, sprint length, comment length)
+- partial unique indexes (`one_active_sprint`, `one_open_sprint_per_issue`)
+- expression indexes (`projects_key_ci`, the GIN index on `to_tsvector`)
+- role grants
+
+`prisma migrate diff` reports **no drift** between `schema.prisma` and the database, so
+the two describe the same shape.
+
+### 2.3 Fixed key and sprint rules
+
+- Project keys match `^[A-Z]{2,10}$` — letters only, no digits.
+- A sprint runs exactly 14 days: `end_date = start_date + 13`, enforced by a `CHECK`.
+- Story points are restricted to 1, 2, 3, 5, 8, 13, 21.
+
+---
+
+## 3. Seed data
+
+`server/prisma/seed.ts` is deterministic — a seeded PRNG, fixed dates, no `Date.now()`
+— so every run produces a byte-identical dataset and dashboard figures can be asserted
+as constants. Verified by hashing four tables across two consecutive runs.
+
+| Quantity        | Target              | Seeded                 |
+| --------------- | ------------------- | ---------------------- |
+| Administrators  | 1                   | 1                      |
+| Project managers | 2                  | 2                      |
+| Team members    | ~8                  | 8                      |
+| Projects        | 2                   | 2                      |
+| Issues          | ~150 (ECOM at 160)  | 200 (ECOM 160, HRMS 40) |
+
+Fixed clock: nothing is dated after `2026-12-29T00:00:00Z`.
+
+The script ends with a self-check that fails the run if any row is dated in the future,
+if an issue joined a sprint before it existed, if an issue was marked Done before its
+sprint started, or if the ECOM fixtures (160 issues, 16 committed points in the active
+sprint) drift.
+
+---
+
+## 4. Known limitations
+
+### 4.1 Login lockout is in-process
+
+Account lockout is implemented in `LoginLockoutService` with an in-memory `Map`. This is
+correct for a single API instance, but **will not hold if the API is scaled
+horizontally** — each instance would keep its own counter. Moving it to Redis or a
+database table is required before adding a second instance.
+
+### 4.2 The login endpoint has no per-IP rate limit
+
+The intended limit is 10 requests per minute per IP, in addition to the per-account
+lockout. Only the per-account lockout is implemented. It is not blocked on any design
+decision — it needs rate-limiting middleware, which was out of scope for the
+foundation milestone.
+
+### 4.3 k6 thresholds are inert until the issue endpoints exist
+
+`tests/k6/issues.js` authenticates and exercises `/auth/me`, which works. The issue-list
+and search requests it tags return 404 until those routes are built, and the CI
+performance job only runs when `K6_TARGET_URL` is set.
+
+---
+
+## 5. Open product questions
+
+Recorded here because they change design, not just configuration.
+
+| Question | Proposed default | Impact |
+| -------- | ---------------- | ------ |
+| Developers and QA share the Team Member role, so "QA sends back" is unenforceable | Add a per-project member function (Developer, QA) used only for workflow checks | Schema change to `project_members` |
+| Should non-overlapping edits merge? | Always report 409; UI re-applies on the new version | Conflict UI |
+| Who may move an issue to Done, and who may reopen it? | Any member to Done; only PM and admin reopen | Transition guard |
+| Can an issue be deleted, and by whom? | Unspecified | This is why there is no cascade |
+
+---
+
+## 6. Stack
+
+| Layer | Choice |
+| ----- | ------ |
+| Backend | NestJS 10, Prisma 5, PostgreSQL 16 |
+| Frontend | React 18, Vite, TanStack Query, React Router, dnd-kit, Recharts |
+| Tests | Jest + Supertest (unit and API), Playwright (E2E), k6 (performance) |
+| CI | GitHub Actions |
+| Local database | `embedded-postgres` 16 — Docker is used in CI and production |

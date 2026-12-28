@@ -2,19 +2,12 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-/**
- * API tests run against a real PostgreSQL 16, never a mock: the SRS relies on
- * database-enforced rules (BR-01, BR-11, BR-12) that a mock cannot represent.
- *
- * Starts the local cluster and applies migrations before the suite runs.
- */
 export default async function globalSetup(): Promise<void> {
   const serverDir = join(__dirname, '..');
   const script = join(serverDir, 'scripts', 'postgres.mjs');
 
   execFileSync(process.execPath, [script, 'start'], { cwd: serverDir, stdio: 'inherit' });
 
-  // prisma is hoisted to the workspace root by npm, so resolve it rather than guess.
   const prismaCli = require.resolve('prisma/build/index.js');
 
   execFileSync(process.execPath, [prismaCli, 'migrate', 'deploy'], {

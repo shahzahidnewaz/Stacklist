@@ -3,10 +3,6 @@ import { LoginPage } from './pages/LoginPage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { RequireAuth } from './auth/RequireAuth';
 
-/**
- * Milestone 1 (foundation): sign-in and an authenticated shell. The backlog, board,
- * sprint and report screens are specified in the SRS but not built yet.
- */
 export function App() {
   return (
     <Routes>

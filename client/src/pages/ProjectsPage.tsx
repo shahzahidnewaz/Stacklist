@@ -8,17 +8,12 @@ interface ProjectSummary {
   description: string;
 }
 
-/**
- * Authenticated shell for milestone 1. FR-PRJ-01 (project listing) arrives in the
- * next milestone; until then this confirms the session works.
- */
 export function ProjectsPage() {
   const { user, logout } = useAuth();
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['projects'],
     queryFn: () => apiRequest<{ items: ProjectSummary[] }>('/projects'),
-    // The endpoint is not built yet, so a failure is expected rather than fatal.
     retry: false,
   });
 

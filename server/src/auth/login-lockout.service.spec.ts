@@ -1,7 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { LoginLockoutService } from './login-lockout.service';
 
-describe('LoginLockoutService (FR-AUTH-04)', () => {
+describe('LoginLockoutService', () => {
   const config = new ConfigService({
     LOGIN_MAX_FAILURES: 5,
     LOGIN_WINDOW_MINUTES: 15,
@@ -34,7 +34,6 @@ describe('LoginLockoutService (FR-AUTH-04)', () => {
 
   it('counts only failures inside the window', () => {
     const now = 1_000_000;
-    // Four failures, then a gap longer than the window.
     for (let i = 0; i < 4; i += 1) service.recordFailure('a@b.c', now);
     expect(service.recordFailure('a@b.c', now + WINDOW + 1)).toBe(0);
     expect(service.retryAfterSeconds('a@b.c', now + WINDOW + 1)).toBe(0);
@@ -54,7 +53,6 @@ describe('LoginLockoutService (FR-AUTH-04)', () => {
 
     service.recordSuccess('a@b.c');
 
-    // Would have been the 5th failure; after success it starts over.
     expect(service.recordFailure('a@b.c', now)).toBe(0);
   });
 

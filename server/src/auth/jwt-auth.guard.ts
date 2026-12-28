@@ -8,7 +8,6 @@ import { problems } from '../common/problem-details.exception';
 export const IS_PUBLIC_KEY = 'isPublic';
 export const ROLES_KEY = 'roles';
 
-/** The authenticated principal attached to every guarded request. */
 export interface AuthenticatedUser {
   id: bigint;
   email: string;
@@ -17,11 +16,6 @@ export interface AuthenticatedUser {
   mustResetPw: boolean;
 }
 
-/**
- * Requires a valid access token. NFR-SEC-03: a deactivated user loses access at once,
- * so the user's active flag is re-read on every request rather than trusted from the
- * token.
- */
 @Injectable()
 export class JwtAuthGuard extends AuthGuard('jwt') {
   constructor(private readonly reflector: Reflector) {
@@ -30,7 +24,6 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
 
   handleRequest<TUser = AuthenticatedUser>(err: unknown, user: unknown, info: unknown): TUser {
     if (err || !user) {
-      // An expired token is still "not signed in" to the client.
       const reason = info instanceof Error ? info.message : 'Missing or invalid access token.';
       throw problems.unauthenticated(reason);
     }
@@ -47,7 +40,6 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
   }
 }
 
-/** Restricts a route to the listed system roles (NFR-SEC-04). */
 @Injectable()
 export class RolesGuard {
   constructor(private readonly reflector: Reflector) {}
@@ -70,7 +62,6 @@ export class RolesGuard {
   }
 }
 
-/** Blocks normal use until a first-login password change is done (FR-AUTH-02). */
 @Injectable()
 export class PasswordResetRequiredGuard {
   canActivate(context: ExecutionContext): boolean {

@@ -7,7 +7,6 @@ import { PrismaService } from '../prisma/prisma.module';
 import type { AuthenticatedUser } from './jwt-auth.guard';
 
 export interface AccessTokenPayload {
-  /** User id as a string: JSON cannot carry a 64-bit integer safely. */
   sub: string;
   email: string;
   role: string;
@@ -26,10 +25,6 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     });
   }
 
-  /**
-   * The token only identifies the caller. Active status and role are read from the
-   * database so deactivation (NFR-SEC-03) and role changes take effect immediately.
-   */
   async validate(payload: AccessTokenPayload): Promise<AuthenticatedUser> {
     const user = await this.prisma.user.findUnique({
       where: { id: BigInt(payload.sub) },

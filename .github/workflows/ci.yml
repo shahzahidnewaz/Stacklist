@@ -5,7 +5,6 @@ on:
   push:
     branches: [main]
   schedule:
-    # NFR-OPS-01: the k6 suite runs nightly, not on every pull request.
     - cron: '0 2 * * *'
 
 concurrency:
@@ -51,8 +50,6 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # The runtime role must exist before migrations and must not own the tables,
-      # so the REVOKE on activities (BR-12) is enforceable in CI too.
       - name: Create the unprivileged runtime role
         run: psql "$DIRECT_DATABASE_URL" -v ON_ERROR_STOP=1 -f server/prisma/init-roles.sql
         env:
@@ -135,8 +132,6 @@ jobs:
       - name: Run smoke tests
         run: npm run test:e2e
 
-  # NFR-PERF-01 to 05 need the board, backlog and report endpoints, so this job
-  # activates once K6_TARGET_URL points at a deployment that serves them.
   performance:
     name: k6 performance suite
     runs-on: ubuntu-latest

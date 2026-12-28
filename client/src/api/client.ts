@@ -1,4 +1,3 @@
-/** Shape of the RFC 9457 error body every API error returns. */
 export interface ProblemDetails {
   type: string;
   title: string;
@@ -29,14 +28,9 @@ export function getAccessToken(): string | null {
   return accessToken;
 }
 
-/**
- * Single place where requests are made, so the bearer token and the single-flight
- * refresh are handled identically everywhere.
- */
 export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await send(path, init);
 
-  // NFR-SEC-02: on a 401, try exactly one refresh, then replay the request.
   if (response.status === 401 && !path.startsWith('/auth/')) {
     const refreshed = await refreshOnce();
     if (refreshed) {
@@ -57,7 +51,6 @@ function send(path: string, init: RequestInit): Promise<Response> {
   return fetch(`/api/v1${path}`, {
     ...init,
     headers,
-    // The refresh token lives in an HttpOnly cookie.
     credentials: 'include',
   });
 }
@@ -85,7 +78,6 @@ async function parse<T>(response: Response): Promise<T> {
   return payload as T;
 }
 
-/** Refreshes at most once at a time, even if several requests fail together. */
 function refreshOnce(): Promise<string | null> {
   refreshInFlight ??= (async () => {
     try {

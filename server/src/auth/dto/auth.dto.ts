@@ -3,12 +3,12 @@ import { SystemRole } from '@prisma/client';
 import { IsBoolean, IsEmail, IsEnum, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
 
 export class LoginDto {
-  @ApiProperty({ example: 'karim@devtrack.local' })
+  @ApiProperty({ example: 'karim@stacklist.local' })
   @IsEmail()
   @MaxLength(254)
   email!: string;
 
-  @ApiProperty({ example: 'Devtrack2026' })
+  @ApiProperty({ example: 'Stacklist2026' })
   @IsString()
   @MinLength(1)
   @MaxLength(128)
@@ -23,7 +23,7 @@ export class RefreshDto {
 }
 
 export class CreateUserDto {
-  @ApiProperty({ example: 'rahim@devtrack.local' })
+  @ApiProperty({ example: 'rahim@stacklist.local' })
   @IsEmail()
   @MaxLength(254)
   email!: string;

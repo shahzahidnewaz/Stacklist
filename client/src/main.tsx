@@ -9,8 +9,6 @@ import './styles.css';
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      // The SRS specifies 5-second polling for live board updates, so refetching
-      // on window focus would double the request rate for no benefit.
       refetchOnWindowFocus: false,
       retry: 1,
       staleTime: 5_000,

@@ -6,13 +6,11 @@ import { IS_PUBLIC_KEY } from '../auth/jwt-auth.guard';
 
 const Public = () => SetMetadata(IS_PUBLIC_KEY, true);
 
-/** NFR-OPS-02: /health and /ready, monitored every minute by Uptime Kuma. */
 @ApiTags('health')
 @Controller()
 export class HealthController {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Liveness: the process is up. Must not depend on anything external. */
   @Public()
   @Get('health')
   @ApiOperation({ summary: 'Liveness probe' })
@@ -20,11 +18,6 @@ export class HealthController {
     return { status: 'ok', uptimeSeconds: Math.floor(process.uptime()) };
   }
 
-  /**
-   * Readiness: the process can serve traffic, i.e. it can reach PostgreSQL.
-   * Returns 503 when the database is unreachable so the load balancer takes the
-   * instance out of rotation instead of sending it traffic it cannot serve.
-   */
   @Public()
   @Get('ready')
   @ApiOperation({ summary: 'Readiness probe — 503 when PostgreSQL is unreachable' })

@@ -1,11 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
 
-/**
- * Playwright smoke tests. NFR-OPS-01 runs these on every pull request.
- *
- * The web server is started by the test run itself, so a developer only needs
- * `npm run test:e2e` with the database seeded.
- */
 export default defineConfig({
   testDir: './tests/playwright',
   fullyParallel: true,

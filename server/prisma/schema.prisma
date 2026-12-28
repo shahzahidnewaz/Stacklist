@@ -1,14 +1,8 @@
-// SRS v0.1 section 5.2, transcribed table by table.
-// CHECK constraints, partial unique indexes and the append-only grant on activities
-// are not expressible in Prisma; they live in the migration SQL.
 
 generator client {
   provider = "prisma-client-js"
 }
 
-// Two roles on purpose. `url` is the runtime role (stacklist_app) which owns nothing,
-// so the REVOKE on activities cannot be bypassed. `directUrl` is the owner role that
-// Prisma Migrate uses to create and alter tables.
 datasource db {
   provider  = "postgresql"
   url       = env("DATABASE_URL")
@@ -89,9 +83,6 @@ model User {
   @@map("users")
 }
 
-// Deviation from SRS 5.2: the DDL has no table for refresh tokens, but NFR-SEC-03
-// requires them stored hashed and revoked on deactivation. Added so that requirement
-// is enforceable; see docs/DECISIONS.md.
 model RefreshToken {
   id        BigInt    @id @default(autoincrement())
   userId    BigInt    @map("user_id")
@@ -171,8 +162,6 @@ model Issue {
   @@unique([projectId, number])
   @@index([projectId, status, type, priority, assigneeId], map: "issues_filter")
   @@index([projectId, backlogRank], map: "issues_rank")
-  // The GIN index on to_tsvector('simple', title) is created by the migration SQL;
-  // Prisma cannot express expression indexes.
   @@map("issues")
 }
 
@@ -263,14 +252,9 @@ model Activity {
   newValue   String?  @map("new_value")
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  // SRS 5.2 declares no ON DELETE CASCADE anywhere, and 7.1 Q5 ("can an issue ever be
-  // deleted, and by whom?") is still open, so every relation restricts. Deleting a row
-  // that is still referenced fails loudly instead of destroying history.
   project Project @relation(fields: [projectId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   actor   User    @relation(fields: [actorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@index([entityType, entityId, createdAt], map: "activities_entity")
-  // Partial index (WHERE field = 'status') is created by the migration SQL and cannot
-  // be declared here; it backs the burndown query.
   @@map("activities")
 }

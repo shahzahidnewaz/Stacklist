@@ -8,7 +8,7 @@ import type { AccessTokenPayload } from './jwt.strategy';
 
 export interface IssuedTokens {
   accessToken: string;
-  /** Opaque, single-use. Only its hash is stored. */
+
   refreshToken: string;
   expiresIn: number;
 }
@@ -21,7 +21,6 @@ export class TokenService {
     private readonly prisma: PrismaService,
   ) {}
 
-  /** NFR-SEC-02: 15-minute access JWT, 7-day refresh token. */
   async issue(userId: bigint, email: string, role: SystemRole): Promise<IssuedTokens> {
     const payload: AccessTokenPayload = { sub: userId.toString(), email, role };
     const accessToken = await this.jwt.signAsync(payload, {
@@ -30,7 +29,7 @@ export class TokenService {
     });
 
     const refreshToken = randomBytes(48).toString('base64url');
-    // Coerced: ConfigService returns a string when built straight from process.env.
+
     const ttlDays = Number(this.config.get<string | number>('JWT_REFRESH_TTL_DAYS', 7)) || 7;
 
     await this.prisma.refreshToken.create({
@@ -44,11 +43,6 @@ export class TokenService {
     return { accessToken, refreshToken, expiresIn: this.accessTtlSeconds() };
   }
 
-  /**
-   * Consumes a refresh token and issues a replacement. Rotation is single-use: reusing
-   * a token that has already been replaced revokes the whole family, which is the
-   * standard defence against a stolen refresh token.
-   */
   async rotate(presented: string): Promise<{ tokens: IssuedTokens; userId: bigint } | null> {
     const tokenHash = this.hash(presented);
 
@@ -60,7 +54,7 @@ export class TokenService {
     if (!stored) return null;
 
     if (stored.revokedAt) {
-      // Reuse of a rotated token: assume compromise and drop every session.
+
       await this.revokeAllForUser(stored.userId);
       return null;
     }
@@ -85,7 +79,6 @@ export class TokenService {
     });
   }
 
-  /** NFR-SEC-03: deactivation revokes every session at once. */
   async revokeAllForUser(userId: bigint): Promise<void> {
     await this.prisma.refreshToken.updateMany({
       where: { userId, revokedAt: null },

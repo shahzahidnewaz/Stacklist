@@ -1,4 +1,3 @@
-// @ts-check
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 
@@ -19,7 +18,6 @@ export default tseslint.config(
     },
   },
   {
-    // Seed and verification scripts legitimately print progress and use raw SQL.
     files: ['prisma/**/*.ts', 'scripts/**/*.mjs'],
     rules: { 'no-console': 'off', '@typescript-eslint/no-require-imports': 'off' },
   },

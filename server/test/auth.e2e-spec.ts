@@ -7,12 +7,7 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { ProblemDetailsFilter } from '../src/common/problem-details.filter';
 
-/**
- * FR-AUTH-01 to 04, run against a real PostgreSQL 16 and the seeded dataset.
- * Users are created per test so the suite never mutates the seed data other
- * suites and the dashboard assertions depend on.
- */
-describe('Auth (FR-AUTH-01 .. 04)', () => {
+describe('Auth', () => {
   let app: INestApplication;
   const owner = new PrismaClient({
     datasources: { db: { url: process.env.DIRECT_DATABASE_URL } },
@@ -36,7 +31,7 @@ describe('Auth (FR-AUTH-01 .. 04)', () => {
   });
 
   afterAll(async () => {
-    // No ON DELETE CASCADE (SRS 5.2), so remove the activity these tests generate.
+
     await owner.activity.deleteMany({ where: { actor: { email: { in: createdEmails } } } });
     await owner.refreshToken.deleteMany({ where: { user: { email: { in: createdEmails } } } });
     await owner.user.deleteMany({ where: { email: { in: createdEmails } } });
@@ -44,12 +39,10 @@ describe('Auth (FR-AUTH-01 .. 04)', () => {
     await app.close();
   });
 
-  /** Creates a throwaway user with a known password. */
   async function createUser(options: { role?: 'ADMIN' | 'PROJECT_MANAGER' | 'TEAM_MEMBER'; isActive?: boolean; mustResetPw?: boolean } = {}) {
-    const email = `auth-test-${Date.now()}-${Math.floor(Math.random() * 1e6)}@devtrack.local`;
+    const email = `auth-test-${Date.now()}-${Math.floor(Math.random() * 1e6)}@stacklist.local`;
     createdEmails.push(email);
 
-    // Hash via the app's own service so the parameters match the production policy.
     const { PasswordService } = await import('../src/auth/password.service');
     const { ConfigService } = await import('@nestjs/config');
     const passwords = new PasswordService(new ConfigService(process.env));
@@ -73,8 +66,6 @@ describe('Auth (FR-AUTH-01 .. 04)', () => {
       .post('/api/v1/auth/login')
       .send({ email, password });
 
-  // --- FR-AUTH-01 -----------------------------------------------------------
-
   it('returns a 15-minute access token and a 7-day refresh cookie on valid login', async () => {
     const { email } = await createUser();
 
@@ -83,7 +74,7 @@ describe('Auth (FR-AUTH-01 .. 04)', () => {
     expect(res.body.accessToken).toEqual(expect.any(String));
     expect(res.body.expiresIn).toBe(900);
     expect(res.body.user.email).toBe(email);
-    // The refresh token must never appear in the body, only in the cookie.
+
     expect(res.body.refreshToken).toBeUndefined();
 
     const cookie = res.headers['set-cookie']?.[0] as string;
@@ -101,7 +92,7 @@ describe('Auth (FR-AUTH-01 .. 04)', () => {
 
     expect(wrongPassword.body.code).toBe('INVALID_CREDENTIALS');
     expect(unknownEmail.body.code).toBe('INVALID_CREDENTIALS');
-    // Identical message and title: the response must not reveal which one failed.
+
     expect(unknownEmail.body.detail).toBe(wrongPassword.body.detail);
     expect(unknownEmail.body.title).toBe(wrongPassword.body.title);
   });
@@ -122,7 +113,6 @@ describe('Auth (FR-AUTH-01 .. 04)', () => {
     const rotated = await agent.post('/api/v1/auth/refresh').send({}).expect(200);
     expect(rotated.body.accessToken).toEqual(expect.any(String));
 
-    // Reusing a rotated token is treated as compromise: the whole family is revoked.
     const replay = await request(app.getHttpServer())
       .post('/api/v1/auth/refresh')
       .send({ refreshToken: oldToken })
@@ -146,7 +136,7 @@ describe('Auth (FR-AUTH-01 .. 04)', () => {
     expect(res.body.code).toBe('UNAUTHENTICATED');
   });
 
-  it('rejects unknown fields instead of ignoring them (NFR-SEC-06)', async () => {
+  it('rejects unknown fields instead of ignoring them', async () => {
     const { email } = await createUser();
     const res = await request(app.getHttpServer())
       .post('/api/v1/auth/login')
@@ -155,8 +145,6 @@ describe('Auth (FR-AUTH-01 .. 04)', () => {
     expect(res.body.code).toBe('VALIDATION_FAILED');
   });
 
-  // --- FR-AUTH-04 -----------------------------------------------------------
-
   it('locks the account after 5 failures within 15 minutes', async () => {
     const { email } = await createUser();
 
@@ -164,18 +152,14 @@ describe('Auth (FR-AUTH-01 .. 04)', () => {
       await login(email, 'WrongPass123').expect(401);
     }
 
-    // The 5th failure trips the lock and is reported as locked.
     const fifth = await login(email, 'WrongPass123').expect(429);
     expect(fifth.body.code).toBe('TEMPORARILY_LOCKED');
     expect(fifth.headers['retry-after']).toBeDefined();
 
-    // A 6th attempt is refused even with the correct password.
     const sixth = await login(email).expect(429);
     expect(sixth.body.code).toBe('TEMPORARILY_LOCKED');
     expect(Number(sixth.headers['retry-after'])).toBeGreaterThan(0);
   });
-
-  // --- FR-AUTH-03 -----------------------------------------------------------
 
   it('changes the display name', async () => {
     const { email } = await createUser();
@@ -217,11 +201,10 @@ describe('Auth (FR-AUTH-01 .. 04)', () => {
     await login(email, NEW_PASSWORD).expect(200);
   });
 
-  it('enforces the password policy (NFR-SEC-01)', async () => {
+  it('enforces the password policy', async () => {
     const { email } = await createUser();
     const { body } = await login(email).expect(200);
 
-    // No digit.
     const res = await request(app.getHttpServer())
       .post('/api/v1/auth/me/password')
       .set('Authorization', `Bearer ${body.accessToken}`)
@@ -230,13 +213,11 @@ describe('Auth (FR-AUTH-01 .. 04)', () => {
     expect(res.body.code).toBe('VALIDATION_FAILED');
   });
 
-  // --- FR-AUTH-02 -----------------------------------------------------------
-
   it('lets an admin create a user who must reset their password at first login', async () => {
     const admin = await createUser({ role: 'ADMIN' });
     const { body } = await login(admin.email).expect(200);
 
-    const newEmail = `created-${Date.now()}@devtrack.local`;
+    const newEmail = `created-${Date.now()}@stacklist.local`;
     createdEmails.push(newEmail);
 
     const res = await request(app.getHttpServer())
@@ -257,7 +238,7 @@ describe('Auth (FR-AUTH-01 .. 04)', () => {
     expect(created.body.user.mustResetPw).toBe(true);
   });
 
-  it('refuses user administration to non-admins (NFR-SEC-04)', async () => {
+  it('refuses user administration to non-admins', async () => {
     const member = await createUser({ role: 'TEAM_MEMBER' });
     const { body } = await login(member.email).expect(200);
 
@@ -269,14 +250,13 @@ describe('Auth (FR-AUTH-01 .. 04)', () => {
     expect(res.body.code).toBe('FORBIDDEN_ROLE');
   });
 
-  it('revokes sessions immediately when a user is deactivated (NFR-SEC-03)', async () => {
+  it('revokes sessions immediately when a user is deactivated', async () => {
     const admin = await createUser({ role: 'ADMIN' });
     const target = await createUser();
 
     const adminLogin = await login(admin.email).expect(200);
     const targetLogin = await login(target.email).expect(200);
 
-    // The access token works before deactivation.
     await request(app.getHttpServer())
       .get('/api/v1/auth/me')
       .set('Authorization', `Bearer ${targetLogin.body.accessToken}`)
@@ -288,7 +268,6 @@ describe('Auth (FR-AUTH-01 .. 04)', () => {
       .send({ isActive: false })
       .expect(200);
 
-    // The very next request with the still-unexpired token is refused.
     const after = await request(app.getHttpServer())
       .get('/api/v1/auth/me')
       .set('Authorization', `Bearer ${targetLogin.body.accessToken}`)
@@ -298,7 +277,7 @@ describe('Auth (FR-AUTH-01 .. 04)', () => {
     await login(target.email).expect(401);
   });
 
-  it('keeps the name of a deactivated user on their history (FR-AUTH-02)', async () => {
+  it('keeps the name of a deactivated user on their history', async () => {
     const target = await createUser();
     await owner.user.update({ where: { id: target.user.id }, data: { isActive: false } });
 

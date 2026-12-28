@@ -11,10 +11,6 @@ import { ProblemException, type ProblemDetails } from './problem-details.excepti
 
 const TYPE_BASE = 'https://stacklist.local/errors/';
 
-/**
- * Turns every error into the RFC 9457 body the SRS 5.3 contract requires, including
- * the `code` member and the request id (NFR-OPS-02).
- */
 @Catch()
 export class ProblemDetailsFilter implements ExceptionFilter {
   private readonly logger = new Logger(ProblemDetailsFilter.name);
@@ -35,7 +31,6 @@ export class ProblemDetailsFilter implements ExceptionFilter {
       status = exception.getStatus();
       body = this.fromHttpException(exception, status);
     } else {
-      // Never leak internals to the client (NFR-SEC-06).
       this.logger.error(
         `Unhandled error on ${request.method} ${request.url}`,
         exception instanceof Error ? exception.stack : String(exception),
@@ -51,7 +46,6 @@ export class ProblemDetailsFilter implements ExceptionFilter {
 
     body.requestId = requestId;
 
-    // FR-AUTH-04 requires Retry-After on a lockout response.
     const retryAfter = body.retryAfter;
     if (typeof retryAfter === 'number') {
       response.setHeader('Retry-After', String(retryAfter));

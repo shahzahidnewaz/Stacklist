@@ -1,17 +1,5 @@
-// Deterministic seed data.
-//
-// SRS 2.3: "Seed data per BRD §9: 1 admin, 2 project managers, ~8 team members,
-// 2 projects, ~150 issues across sprints." FR-ISS-06 pins ECOM at 160 issues.
-//
-// Everything is derived from fixed constants and a seeded PRNG — no Date.now(), no
-// Math.random() — so the dataset is identical on every run and the dashboard figures
-// in FR-RPT-03 can be asserted as constants.
-//
-// Every timestamp is coherent: an issue is created before it joins a sprint, its status
-// transitions fall inside that sprint's window, and nothing is dated after NOW. The
-// run ends with a self-check that fails loudly if any of that drifts.
-//
-// Connects as the schema owner: the runtime role has no DELETE on activities (BR-12).
+
+
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Prisma, PrismaClient } from '@prisma/client';
@@ -23,21 +11,11 @@ const prisma = new PrismaClient({
   datasources: { db: { url: process.env.DIRECT_DATABASE_URL } },
 });
 
-// ---------------------------------------------------------------------------
-// Fixed clock
-// ---------------------------------------------------------------------------
-
-/** No seeded row may be dated after this instant. */
 const NOW = new Date('2026-12-29T00:00:00.000Z');
 const DAY = 24 * 60 * 60 * 1000;
 const HOUR = 60 * 60 * 1000;
 
-/** Every seeded account uses this password. Satisfies NFR-SEC-01 (8-64, a letter and a digit). */
-const SEED_PASSWORD = 'Devtrack2026';
-
-// ---------------------------------------------------------------------------
-// Deterministic PRNG (mulberry32)
-// ---------------------------------------------------------------------------
+const SEED_PASSWORD = 'Stacklist2026';
 
 function rng(seed: number) {
   let state = seed >>> 0;
@@ -56,10 +34,6 @@ const pick = <T>(items: readonly T[]): T => items[Math.floor(random() * items.le
 const dateOnly = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
 const addDays = (d: Date, n: number) => new Date(d.getTime() + n * DAY);
 const clamp = (d: Date, max: Date) => new Date(Math.min(d.getTime(), max.getTime()));
-
-// ---------------------------------------------------------------------------
-// Vocabulary
-// ---------------------------------------------------------------------------
 
 const POINTS = [1, 2, 3, 5, 8, 13, 21] as const;
 const PRIORITIES = ['LOWEST', 'LOW', 'MEDIUM', 'HIGH', 'HIGHEST'] as const;
@@ -157,13 +131,8 @@ const BUG_TITLES = [
   'Report export truncates long names',
 ];
 
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
-
 type Status = 'TO_DO' | 'IN_PROGRESS' | 'IN_REVIEW' | 'DONE';
 
-/** Status path each issue walks, per the transition table in SRS 4.1. */
 const STATUS_PATH: Record<Status, Status[]> = {
   TO_DO: ['TO_DO'],
   IN_PROGRESS: ['TO_DO', 'IN_PROGRESS'],
@@ -171,7 +140,6 @@ const STATUS_PATH: Record<Status, Status[]> = {
   DONE: ['TO_DO', 'IN_PROGRESS', 'IN_REVIEW', 'DONE'],
 };
 
-/** FR-BUG-03: QA sends the fix back before it is verified. */
 const SEND_BACK_PATH: Status[] = ['TO_DO', 'IN_PROGRESS', 'IN_REVIEW', 'IN_PROGRESS', 'IN_REVIEW'];
 const SEND_BACK_INDEX = 3;
 
@@ -179,12 +147,12 @@ interface SprintSpec {
   name: string;
   goal: string;
   start: string;
-  /** When the sprint was created and planned. Always before NOW. */
+
   plannedAt: string;
   status: 'PLANNED' | 'ACTIVE' | 'CLOSED';
-  /** Issue numbers present when the sprint started. */
+
   atStart: number[];
-  /** Issue numbers added mid-sprint (FR-SPR-06 scope change). */
+
   afterStart: number[];
 }
 
@@ -197,7 +165,7 @@ interface IssueSpec {
   assigneeEmail: string | null;
   reporterEmail: string;
   createdAt: Date;
-  /** Overrides for the scenario issues the SRS names by key. */
+
   pinStatus?: Status;
   pinVersion?: number;
   sendBack?: boolean;
@@ -224,12 +192,6 @@ interface Timeline {
   doneAt: Date | null;
   updatedAt: Date;
 }
-
-// ---------------------------------------------------------------------------
-// Sprint plan
-// ---------------------------------------------------------------------------
-// 14 calendar days, end = start + 13 (SRS 5.2 CHECK). "ECOM Sprint 1" starts 2026-11-08
-// exactly as FR-SPR-01 specifies. Planned sprints are planned before NOW, never after.
 
 const ECOM_SPRINTS: SprintSpec[] = [
   {
@@ -265,9 +227,9 @@ const ECOM_SPRINTS: SprintSpec[] = [
     start: '2026-12-20',
     plannedAt: '2026-12-17',
     status: 'ACTIVE',
-    // FR-SPR-02: ECOM-101 (5) + ECOM-102 (3) + ECOM-105 (8) = 16 planned points.
+
     atStart: [101, 102, 105],
-    // FR-SPR-06: scope added mid-sprint, reported as scope change.
+
     afterStart: [125, 130],
   },
   {
@@ -311,10 +273,6 @@ const HRMS_SPRINTS: SprintSpec[] = [
   },
 ];
 
-// ---------------------------------------------------------------------------
-// Seed
-// ---------------------------------------------------------------------------
-
 const userIdByEmail = new Map<string, bigint>();
 
 function userId(email: string): bigint {
@@ -326,8 +284,6 @@ function userId(email: string): bigint {
 async function main() {
   console.log('Seeding Stacklist...');
 
-  // No ON DELETE CASCADE anywhere (SRS 5.2), so truncate in one statement and let
-  // PostgreSQL cascade. RESTART IDENTITY keeps primary keys reproducible.
   await prisma.$executeRawUnsafe(`
     TRUNCATE TABLE
       activities, comments, issue_links, bug_details, sprint_issues,
@@ -336,26 +292,24 @@ async function main() {
   `);
 
   const passwordHash = await hash(SEED_PASSWORD, {
-    algorithm: 2, // Argon2id
-    memoryCost: 19456, // 19 MiB, NFR-SEC-01
+    algorithm: 2,
+    memoryCost: 19456,
     timeCost: 2,
     parallelism: 1,
   });
 
-  // --- Users ----------------------------------------------------------------
-
   const userSeeds = [
-    { email: 'admin@devtrack.local', fullName: 'Nusrat Jahan', role: 'ADMIN' },
-    { email: 'rahim@devtrack.local', fullName: 'Rahim Ahmed', role: 'PROJECT_MANAGER' },
-    { email: 'sadia@devtrack.local', fullName: 'Sadia Islam', role: 'PROJECT_MANAGER' },
-    { email: 'karim@devtrack.local', fullName: 'Karim Hossain', role: 'TEAM_MEMBER' },
-    { email: 'hasan@devtrack.local', fullName: 'Hasan Mahmud', role: 'TEAM_MEMBER' },
-    { email: 'nila@devtrack.local', fullName: 'Nila Akter', role: 'TEAM_MEMBER' },
-    { email: 'tomal@devtrack.local', fullName: 'Tomal Roy', role: 'TEAM_MEMBER' },
-    { email: 'rashed@devtrack.local', fullName: 'Rashedul Islam', role: 'TEAM_MEMBER' },
-    { email: 'farhana@devtrack.local', fullName: 'Farhana Yasmin', role: 'TEAM_MEMBER' },
-    { email: 'imtiaz@devtrack.local', fullName: 'Imtiaz Chowdhury', role: 'TEAM_MEMBER' },
-    { email: 'shafiq@devtrack.local', fullName: 'Shafiq Ahmed', role: 'TEAM_MEMBER' },
+    { email: 'admin@stacklist.local', fullName: 'Nusrat Jahan', role: 'ADMIN' },
+    { email: 'rahim@stacklist.local', fullName: 'Rahim Ahmed', role: 'PROJECT_MANAGER' },
+    { email: 'sadia@stacklist.local', fullName: 'Sadia Islam', role: 'PROJECT_MANAGER' },
+    { email: 'karim@stacklist.local', fullName: 'Karim Hossain', role: 'TEAM_MEMBER' },
+    { email: 'hasan@stacklist.local', fullName: 'Hasan Mahmud', role: 'TEAM_MEMBER' },
+    { email: 'nila@stacklist.local', fullName: 'Nila Akter', role: 'TEAM_MEMBER' },
+    { email: 'tomal@stacklist.local', fullName: 'Tomal Roy', role: 'TEAM_MEMBER' },
+    { email: 'rashed@stacklist.local', fullName: 'Rashedul Islam', role: 'TEAM_MEMBER' },
+    { email: 'farhana@stacklist.local', fullName: 'Farhana Yasmin', role: 'TEAM_MEMBER' },
+    { email: 'imtiaz@stacklist.local', fullName: 'Imtiaz Chowdhury', role: 'TEAM_MEMBER' },
+    { email: 'shafiq@stacklist.local', fullName: 'Shafiq Ahmed', role: 'TEAM_MEMBER' },
   ] as const;
 
   for (const u of userSeeds) {
@@ -365,15 +319,12 @@ async function main() {
         fullName: u.fullName,
         passwordHash,
         role: u.role,
-        // Seeded accounts are established, so they skip the first-login reset that
-        // FR-AUTH-02 applies to newly created users.
+
         mustResetPw: false,
       },
     });
     userIdByEmail.set(u.email, created.id);
   }
-
-  // --- Projects -------------------------------------------------------------
 
   const ecom = await prisma.project.create({
     data: {
@@ -385,7 +336,7 @@ async function main() {
         'Launch a responsive storefront with guest and registered checkout, and reach 99.5% availability during the demo period.',
       startDate: dateOnly('2026-11-01'),
       endDate: dateOnly('2027-03-31'),
-      managerId: userId('rahim@devtrack.local'),
+      managerId: userId('rahim@stacklist.local'),
       nextIssueNumber: 161,
     },
   });
@@ -398,33 +349,31 @@ async function main() {
       objectives: 'Replace spreadsheet-based HR workflows with an auditable web application.',
       startDate: dateOnly('2026-11-05'),
       endDate: dateOnly('2027-04-30'),
-      managerId: userId('sadia@devtrack.local'),
+      managerId: userId('sadia@stacklist.local'),
       nextIssueNumber: 41,
     },
   });
 
-  // FR-PRJ-03: Rahim adds Karim, Hasan, Nila and Tomal to ECOM.
-  // FR-PRJ-04: Hasan is deliberately NOT a member of HRMS, so the 404 scenario works.
   const ecomMembers = [
-    'rahim@devtrack.local',
-    'karim@devtrack.local',
-    'hasan@devtrack.local',
-    'nila@devtrack.local',
-    'tomal@devtrack.local',
-    'rashed@devtrack.local',
-    'farhana@devtrack.local',
-    'imtiaz@devtrack.local',
-    'shafiq@devtrack.local',
+    'rahim@stacklist.local',
+    'karim@stacklist.local',
+    'hasan@stacklist.local',
+    'nila@stacklist.local',
+    'tomal@stacklist.local',
+    'rashed@stacklist.local',
+    'farhana@stacklist.local',
+    'imtiaz@stacklist.local',
+    'shafiq@stacklist.local',
   ];
   const hrmsMembers = [
-    'sadia@devtrack.local',
-    'karim@devtrack.local',
-    'nila@devtrack.local',
-    'tomal@devtrack.local',
-    'rashed@devtrack.local',
-    'farhana@devtrack.local',
-    'imtiaz@devtrack.local',
-    'shafiq@devtrack.local',
+    'sadia@stacklist.local',
+    'karim@stacklist.local',
+    'nila@stacklist.local',
+    'tomal@stacklist.local',
+    'rashed@stacklist.local',
+    'farhana@stacklist.local',
+    'imtiaz@stacklist.local',
+    'shafiq@stacklist.local',
   ];
 
   await prisma.projectMember.createMany({
@@ -433,8 +382,6 @@ async function main() {
       ...hrmsMembers.map((email) => ({ projectId: hrms.id, userId: userId(email) })),
     ],
   });
-
-  // --- Issues ---------------------------------------------------------------
 
   const ecomSpecs = buildEcomIssues();
   const hrmsSpecs = buildHrmsIssues();
@@ -468,15 +415,10 @@ async function main() {
   const ecomByNumber = new Map(ecomRows.map((r) => [r.number, r]));
   const hrmsByNumber = new Map(hrmsRows.map((r) => [r.number, r]));
 
-  // --- Sprints, membership and activity -------------------------------------
-
   const activityRows: Prisma.ActivityCreateManyInput[] = [];
 
   await seedSprints(ecom, ECOM_SPRINTS, ecomByNumber, ecomContexts, ecomTimelines, activityRows);
   await seedSprints(hrms, HRMS_SPRINTS, hrmsByNumber, hrmsContexts, hrmsTimelines, activityRows);
-
-  // --- Bug details ----------------------------------------------------------
-  // FR-BUG-01: the bug-only fields are mandatory, so every BUG gets a row.
 
   const bugRows: Prisma.BugDetailsCreateManyInput[] = [];
   for (const [rows, specs] of [
@@ -496,26 +438,22 @@ async function main() {
         ].join('\n'),
         expectedResult: 'The action completes and the UI reflects the new state.',
         actualResult: 'The action fails or the UI shows stale data.',
-        // FR-BUG-01 pins ECOM-125 as MAJOR.
+
         severity: spec.number === 125 && row.projectId === ecom.id ? 'MAJOR' : pick(SEVERITIES),
       });
     }
   }
   await prisma.bugDetails.createMany({ data: bugRows });
 
-  // --- Bug to story links ---------------------------------------------------
-  // BR-13: a bug may link only to a Story in the same project.
-
   const linkRows: Prisma.IssueLinkCreateManyInput[] = [];
 
-  // FR-BUG-02: Hasan links ECOM-125 to ECOM-101.
   const bug125 = ecomByNumber.get(125);
   const story101 = ecomByNumber.get(101);
   if (bug125 && story101) {
     linkRows.push({
       bugId: bug125.id,
       storyId: story101.id,
-      createdBy: userId('hasan@devtrack.local'),
+      createdBy: userId('hasan@stacklist.local'),
       createdAt: new Date('2026-12-21T10:30:00.000Z'),
     });
   }
@@ -529,20 +467,16 @@ async function main() {
       linkRows.push({
         bugId: bug.id,
         storyId: story.id,
-        createdBy: userId('hasan@devtrack.local'),
+        createdBy: userId('hasan@stacklist.local'),
         createdAt: clamp(addDays(bug.createdAt, 1), NOW),
       });
     }
   }
   await prisma.issueLink.createMany({ data: linkRows });
 
-  // --- Comments -------------------------------------------------------------
-
   await prisma.comment.createMany({
     data: buildComments(ecomByNumber, ecomTimelines, ecomSpecs),
   });
-
-  // --- Activity -------------------------------------------------------------
 
   await prisma.activity.createMany({ data: activityRows });
 
@@ -550,18 +484,10 @@ async function main() {
   await selfCheck();
 }
 
-// ---------------------------------------------------------------------------
-// Issue construction
-// ---------------------------------------------------------------------------
-
 function range(from: number, to: number): number[] {
   return Array.from({ length: to - from + 1 }, (_, i) => from + i);
 }
 
-/**
- * Pins the issues the SRS scenarios name by key. Everything else is generated from
- * the PRNG so the bulk of the 160 issues stays deterministic but varied.
- */
 const ECOM_PINS: Record<number, Partial<IssueSpec>> = {
   101: {
     type: 'STORY',
@@ -569,7 +495,7 @@ const ECOM_PINS: Record<number, Partial<IssueSpec>> = {
     pinStatus: 'IN_PROGRESS',
     priority: 'HIGH',
     storyPoints: 5,
-    assigneeEmail: 'karim@devtrack.local',
+    assigneeEmail: 'karim@stacklist.local',
     pinVersion: 8,
   },
   102: {
@@ -578,7 +504,7 @@ const ECOM_PINS: Record<number, Partial<IssueSpec>> = {
     pinStatus: 'IN_REVIEW',
     priority: 'MEDIUM',
     storyPoints: 3,
-    assigneeEmail: 'nila@devtrack.local',
+    assigneeEmail: 'nila@stacklist.local',
   },
   105: {
     type: 'STORY',
@@ -586,7 +512,7 @@ const ECOM_PINS: Record<number, Partial<IssueSpec>> = {
     pinStatus: 'DONE',
     priority: 'HIGH',
     storyPoints: 8,
-    assigneeEmail: 'karim@devtrack.local',
+    assigneeEmail: 'karim@stacklist.local',
   },
   120: {
     type: 'STORY',
@@ -594,7 +520,7 @@ const ECOM_PINS: Record<number, Partial<IssueSpec>> = {
     pinStatus: 'TO_DO',
     priority: 'HIGH',
     storyPoints: 5,
-    assigneeEmail: 'tomal@devtrack.local',
+    assigneeEmail: 'tomal@stacklist.local',
   },
   125: {
     type: 'BUG',
@@ -602,8 +528,8 @@ const ECOM_PINS: Record<number, Partial<IssueSpec>> = {
     pinStatus: 'IN_REVIEW',
     priority: 'HIGH',
     storyPoints: 3,
-    assigneeEmail: 'karim@devtrack.local',
-    reporterEmail: 'hasan@devtrack.local',
+    assigneeEmail: 'karim@stacklist.local',
+    reporterEmail: 'hasan@stacklist.local',
     sendBack: true,
   },
   130: {
@@ -612,15 +538,10 @@ const ECOM_PINS: Record<number, Partial<IssueSpec>> = {
     pinStatus: 'TO_DO',
     priority: 'MEDIUM',
     storyPoints: 3,
-    assigneeEmail: 'farhana@devtrack.local',
+    assigneeEmail: 'farhana@stacklist.local',
   },
 };
 
-/**
- * Creation windows, grouped by issue number. Each group ends before the planning date
- * of the sprint its issues belong to, so no issue is ever added to a sprint before it
- * exists. Groups are sequential, so keys stay ordered by created_at (BR-05).
- */
 const CREATION_WINDOWS = {
   ECOM: [
     { upTo: 20, from: '2026-11-01T09:00:00.000Z', to: '2026-11-04T18:00:00.000Z' },
@@ -652,14 +573,14 @@ function createdAtFor(projectKey: keyof typeof CREATION_WINDOWS, number: number)
 
 function buildEcomIssues(): IssueSpec[] {
   const assignees = [
-    'karim@devtrack.local',
-    'hasan@devtrack.local',
-    'nila@devtrack.local',
-    'tomal@devtrack.local',
-    'rashed@devtrack.local',
-    'farhana@devtrack.local',
-    'imtiaz@devtrack.local',
-    'shafiq@devtrack.local',
+    'karim@stacklist.local',
+    'hasan@stacklist.local',
+    'nila@stacklist.local',
+    'tomal@stacklist.local',
+    'rashed@stacklist.local',
+    'farhana@stacklist.local',
+    'imtiaz@stacklist.local',
+    'shafiq@stacklist.local',
   ];
 
   const specs: IssueSpec[] = [];
@@ -679,7 +600,7 @@ function buildEcomIssues(): IssueSpec[] {
       priority: pin?.priority ?? pick(PRIORITIES),
       storyPoints: pin?.storyPoints ?? (random() < 0.12 ? null : pick(POINTS)),
       assigneeEmail: pin?.assigneeEmail ?? (random() < 0.08 ? null : pick(assignees)),
-      reporterEmail: pin?.reporterEmail ?? 'rahim@devtrack.local',
+      reporterEmail: pin?.reporterEmail ?? 'rahim@stacklist.local',
       createdAt: createdAtFor('ECOM', number),
       pinStatus: pin?.pinStatus,
       pinVersion: pin?.pinVersion,
@@ -692,13 +613,13 @@ function buildEcomIssues(): IssueSpec[] {
 
 function buildHrmsIssues(): IssueSpec[] {
   const assignees = [
-    'karim@devtrack.local',
-    'nila@devtrack.local',
-    'tomal@devtrack.local',
-    'rashed@devtrack.local',
-    'farhana@devtrack.local',
-    'imtiaz@devtrack.local',
-    'shafiq@devtrack.local',
+    'karim@stacklist.local',
+    'nila@stacklist.local',
+    'tomal@stacklist.local',
+    'rashed@stacklist.local',
+    'farhana@stacklist.local',
+    'imtiaz@stacklist.local',
+    'shafiq@stacklist.local',
   ];
 
   const specs: IssueSpec[] = [];
@@ -714,7 +635,7 @@ function buildHrmsIssues(): IssueSpec[] {
       priority: pick(PRIORITIES),
       storyPoints: random() < 0.15 ? null : pick(POINTS),
       assigneeEmail: random() < 0.08 ? null : pick(assignees),
-      reporterEmail: 'sadia@devtrack.local',
+      reporterEmail: 'sadia@stacklist.local',
       createdAt: createdAtFor('HRMS', number),
     });
   }
@@ -726,14 +647,6 @@ function romanise(n: number): string {
   return n <= 1 ? '' : `(${['I', 'II', 'III', 'IV', 'V'][Math.min(n - 2, 4)]})`;
 }
 
-// ---------------------------------------------------------------------------
-// Timeline resolution
-// ---------------------------------------------------------------------------
-
-/**
- * Works out when each issue joined its sprint and the window its status may change in.
- * An issue that is in no sprint is backlog: it may change status any time up to NOW.
- */
 function buildContexts(sprints: SprintSpec[], specs: IssueSpec[]): Map<number, IssueContext> {
   const contexts = new Map<number, IssueContext>();
 
@@ -752,7 +665,7 @@ function buildContexts(sprints: SprintSpec[], specs: IssueSpec[]): Map<number, I
     for (const number of sprint.atStart) {
       const spec = specs.find((s) => s.number === number);
       if (!spec) continue;
-      // Added during planning, never before the issue existed.
+
       const jitter = Math.floor(random() * 2 * DAY);
       const addedAt = new Date(
         Math.min(
@@ -767,7 +680,7 @@ function buildContexts(sprints: SprintSpec[], specs: IssueSpec[]): Map<number, I
     for (const number of sprint.afterStart) {
       const spec = specs.find((s) => s.number === number);
       if (!spec) continue;
-      // FR-SPR-06: added after the sprint started, so it counts as scope change.
+
       const jitter = Math.floor(random() * 2 * DAY);
       const addedAt = new Date(
         Math.min(
@@ -789,7 +702,7 @@ function buildContexts(sprints: SprintSpec[], specs: IssueSpec[]): Map<number, I
 }
 
 function pickStatus(kind: ContextKind): Status {
-  // Nothing is worked on in a sprint that has not started.
+
   if (kind === 'planned') return 'TO_DO';
 
   const roll = random();
@@ -821,7 +734,7 @@ function resolveTimeline(spec: IssueSpec, context: IssueContext): Timeline {
 
     for (let i = 1; i < path.length; i += 1) {
       const at = clamp(new Date(windowStart.getTime() + step * i), windowEnd);
-      // FR-BUG-03: the send-back is done by the reporter (QA), not the assignee.
+
       const isSendBack = spec.sendBack === true && i === SEND_BACK_INDEX;
       transitions.push({
         from: path[i - 1],
@@ -854,17 +767,13 @@ function toIssueRow(spec: IssueSpec, projectId: bigint, timeline: Timeline) {
     assigneeId: spec.assigneeEmail ? userId(spec.assigneeEmail) : null,
     reporterId: userId(spec.reporterEmail),
     backlogRank: new Prisma.Decimal(spec.number * 1000),
-    // Optimistic-locking counter: one bump per recorded update.
+
     version: spec.pinVersion ?? 1 + timeline.transitions.length,
     createdAt: spec.createdAt,
     updatedAt: timeline.updatedAt,
     doneAt: timeline.doneAt,
   };
 }
-
-// ---------------------------------------------------------------------------
-// Sprint seeding
-// ---------------------------------------------------------------------------
 
 interface IssueRow {
   id: bigint;
@@ -883,7 +792,7 @@ async function seedSprints(
   timelines: Map<number, Timeline>,
   activityRows: Prisma.ActivityCreateManyInput[],
 ) {
-  const managerEmail = project.key === 'ECOM' ? 'rahim@devtrack.local' : 'sadia@devtrack.local';
+  const managerEmail = project.key === 'ECOM' ? 'rahim@stacklist.local' : 'sadia@stacklist.local';
 
   for (const spec of sprints) {
     const startDate = dateOnly(spec.start);
@@ -894,9 +803,8 @@ async function seedSprints(
 
     const allNumbers = [...spec.atStart, ...spec.afterStart];
 
-    // BR-09: committed points are frozen at start and exclude later additions.
     const committedPoints = spec.status === 'PLANNED' ? null : sumPoints(spec.atStart, issuesByNumber);
-    // BR-08: completed counts only issues currently Done.
+
     const completedPoints = isClosed ? sumDonePoints(allNumbers, issuesByNumber) : null;
 
     const sprint = await prisma.sprint.create({
@@ -943,7 +851,6 @@ async function seedSprints(
       const addedAfterStart = spec.afterStart.includes(number);
       const addedAt = context.addedAt ?? startDate;
 
-      // BR-10: closing returns every issue not in Done to the backlog; Done issues stay.
       const returnedToBacklog = isClosed && issue.status !== 'DONE';
 
       await prisma.sprintIssue.create({
@@ -975,7 +882,6 @@ async function seedSprints(
     );
   }
 
-  // Issue activity: creation plus every status change, each inside its window.
   for (const [number, issue] of issuesByNumber) {
     const timeline = timelines.get(number);
     if (!timeline) continue;
@@ -1017,10 +923,6 @@ function sumDonePoints(numbers: number[], issuesByNumber: Map<number, IssueRow>)
   }, 0);
 }
 
-// ---------------------------------------------------------------------------
-// Comments
-// ---------------------------------------------------------------------------
-
 function buildComments(
   ecomByNumber: Map<number, IssueRow>,
   timelines: Map<number, Timeline>,
@@ -1030,8 +932,6 @@ function buildComments(
   const bug125 = ecomByNumber.get(125);
   const story101 = ecomByNumber.get(101);
 
-  // FR-COL-01: comments show author and time, newest last. Dates are tied to the
-  // issue's own timeline so they never contradict its status history.
   const bugSpec = specs.find((s) => s.number === 125);
   const bugTimeline = timelines.get(125);
   if (bug125 && bugSpec && bugTimeline) {
@@ -1041,20 +941,20 @@ function buildComments(
     rows.push(
       {
         issueId: bug125.id,
-        authorId: userId('hasan@devtrack.local'),
+        authorId: userId('hasan@stacklist.local'),
         body: 'Repro steps updated',
         createdAt: clamp(addDays(bugSpec.createdAt, 1), NOW),
       },
       {
         issueId: bug125.id,
-        authorId: userId('karim@devtrack.local'),
+        authorId: userId('karim@stacklist.local'),
         body: 'Fix deployed to staging, ready for retest.',
         createdAt: clamp(new Date(readyForRetest.at.getTime() + 30 * 60 * 1000), NOW),
       },
-      // FR-BUG-03: QA sends the fix back.
+
       {
         issueId: bug125.id,
-        authorId: userId('hasan@devtrack.local'),
+        authorId: userId('hasan@stacklist.local'),
         body: 'Still reproducible on Firefox',
         createdAt: clamp(new Date(sentBack.at.getTime() + 15 * 60 * 1000), NOW),
       },
@@ -1068,16 +968,16 @@ function buildComments(
     rows.push(
       {
         issueId: story101.id,
-        authorId: userId('rahim@devtrack.local'),
+        authorId: userId('rahim@stacklist.local'),
         body: 'Registration must reject duplicate emails case-insensitively.',
         createdAt: clamp(new Date(base.getTime() + 2 * HOUR), NOW),
       },
       {
         issueId: story101.id,
-        authorId: userId('karim@devtrack.local'),
+        authorId: userId('karim@stacklist.local'),
         body: 'Unique index on lower(email) added in this branch.',
         createdAt: clamp(new Date(base.getTime() + 26 * HOUR), NOW),
-        // FR-COL-02: an edit inside the 15-minute window is marked.
+
         editedAt: clamp(new Date(base.getTime() + 26 * HOUR + 5 * 60 * 1000), NOW),
       },
     );
@@ -1085,10 +985,6 @@ function buildComments(
 
   return rows;
 }
-
-// ---------------------------------------------------------------------------
-// Summary and self-check
-// ---------------------------------------------------------------------------
 
 async function report() {
   const [users, projects, issues, bugs, sprints, comments, activities] = await Promise.all([
@@ -1117,7 +1013,6 @@ async function report() {
   console.log(`\n  All seeded accounts use the password: ${SEED_PASSWORD}`);
 }
 
-/** Fails the run if the dataset stops being internally consistent. */
 async function selfCheck() {
   const problems: string[] = [];
 
@@ -1153,13 +1048,13 @@ async function selfCheck() {
   }
 
   const ecomCount = await prisma.issue.count({ where: { project: { key: 'ECOM' } } });
-  if (ecomCount !== 160) problems.push(`ECOM has ${ecomCount} issues, FR-ISS-06 expects 160`);
+  if (ecomCount !== 160) problems.push(`ECOM has ${ecomCount} issues, expected 160`);
 
   const activeSprint = await prisma.sprint.findFirst({
     where: { project: { key: 'ECOM' }, status: 'ACTIVE' },
   });
   if (activeSprint?.committedPoints !== 16) {
-    problems.push(`ECOM active sprint committed ${activeSprint?.committedPoints}, FR-SPR-02 expects 16`);
+    problems.push(`ECOM active sprint committed ${activeSprint?.committedPoints}, expected 16`);
   }
 
   if (problems.length > 0) {
@@ -1169,28 +1064,23 @@ async function selfCheck() {
     return;
   }
 
-  console.log('  self-check passed: no future dates, timelines coherent, SRS fixtures intact');
+  console.log('  self-check passed: no future dates, timelines coherent, fixtures intact');
 }
 
-// ---------------------------------------------------------------------------
-// Env
-// ---------------------------------------------------------------------------
-
-/**
- * Prisma Client does not read .env (only the Prisma CLI does), so the seed loads it
- * itself. Avoids adding a dotenv dependency for one file.
- */
 function loadEnvFile() {
   if (process.env.DIRECT_DATABASE_URL) return;
   const path = join(__dirname, '..', '.env');
+  let contents: string;
   try {
-    for (const line of readFileSync(path, 'utf8').split('\n')) {
-      const match = /^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/.exec(line);
-      if (!match || match[1].startsWith('#')) continue;
-      process.env[match[1]] ??= match[2].replace(/^["']|["']$/g, '');
-    }
+    contents = readFileSync(path, 'utf8');
   } catch {
-    // No .env: rely on the ambient environment.
+    return;
+  }
+
+  for (const line of contents.split('\n')) {
+    const match = /^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/.exec(line);
+    if (!match || match[1].startsWith('#')) continue;
+    process.env[match[1]] ??= match[2].replace(/^["']|["']$/g, '');
   }
 }
 

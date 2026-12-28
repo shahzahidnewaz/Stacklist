@@ -10,10 +10,6 @@ import {
   validateSync,
 } from 'class-validator';
 
-/**
- * NFR-SEC-01 and NFR-SEC-02 settings. Validated at boot so a misconfigured
- * deployment fails immediately instead of silently weakening password hashing.
- */
 export class EnvConfig {
   @IsString()
   NODE_ENV = 'development';

@@ -13,14 +13,12 @@ import { AppModule } from './app.module';
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
-    // Replaced below by pino-http, which emits the JSON logs NFR-OPS-02 requires.
     bufferLogs: true,
   });
 
   const config = app.get(ConfigService);
   const isProduction = config.get<string>('NODE_ENV') === 'production';
 
-  // NFR-OPS-02: JSON logs with request ID, user ID, route, status and duration.
   const logger = pino({
     level: config.get<string>('LOG_LEVEL', isProduction ? 'info' : 'debug'),
     redact: {
@@ -39,7 +37,6 @@ async function bootstrap(): Promise<void> {
         return id;
       },
       customProps: (req) => ({
-        // Set by JwtStrategy once the request is authenticated.
         userId: (req as { user?: { id?: bigint } }).user?.id?.toString(),
       }),
       customLogLevel: (_req, res, err) => {
@@ -57,7 +54,6 @@ async function bootstrap(): Promise<void> {
     verbose: (message: unknown) => logger.debug(String(message)),
   });
 
-  // NFR-SEC-05: security headers. CSP allows the SPA origin and forbids inline scripts.
   app.use(
     helmet({
       contentSecurityPolicy: {
@@ -86,7 +82,6 @@ async function bootstrap(): Promise<void> {
 
   app.setGlobalPrefix('api/v1');
 
-  // NFR-SEC-06: DTO validation rejects unknown fields rather than ignoring them.
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
@@ -98,7 +93,7 @@ async function bootstrap(): Promise<void> {
 
   const swagger = new DocumentBuilder()
     .setTitle('Stacklist API')
-    .setDescription('Agile project and issue management — SRS v0.1, Group 4')
+    .setDescription('Agile project and issue management')
     .setVersion('0.1.0')
     .addBearerAuth()
     .addCookieAuth('stacklist_refresh')

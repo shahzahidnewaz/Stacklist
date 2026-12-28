@@ -1,5 +1,5 @@
-// Verifies the SRS 5.2 constraints that Prisma cannot express actually fire in
-// PostgreSQL. Run with: npx tsx prisma/verify-schema.ts
+
+
 import { randomBytes } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 
@@ -27,7 +27,7 @@ async function expectReject(name: string, fn: () => Promise<unknown>, expected: 
 
 async function main() {
   const suffix = Date.now();
-  // SRS 5.2 requires keys to match ^[A-Z]{2,10}$, so probes use letters only.
+
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
   const probeKey = (prefix: string) => {
     let tail = '';
@@ -62,8 +62,6 @@ async function main() {
       managerId: admin.id,
     },
   });
-
-  // --- CHECK constraints -----------------------------------------------------
 
   await expectReject(
     'projects.key must match ^[A-Z]{2,10}$',
@@ -144,8 +142,6 @@ async function main() {
     /unique constraint|Unique constraint/i,
   );
 
-  // --- Partial unique indexes ------------------------------------------------
-
   const activeSprint = await owner.sprint.create({
     data: {
       projectId: project.id,
@@ -157,7 +153,7 @@ async function main() {
   });
 
   await expectReject(
-    'BR-01 at most one ACTIVE sprint per project',
+    'at most one ACTIVE sprint per project',
     () =>
       owner.sprint.create({
         data: {
@@ -200,12 +196,10 @@ async function main() {
   });
 
   await expectReject(
-    'BR-03 an issue may be in only one open sprint',
+    'an issue may be in only one open sprint',
     () => owner.sprintIssue.create({ data: { sprintId: secondSprint.id, issueId: issue.id } }),
     /one_open_sprint_per_issue|unique/i,
   );
-
-  // --- Append-only audit log (FR-ACT-02) -------------------------------------
 
   const activity = await owner.activity.create({
     data: {
@@ -218,14 +212,14 @@ async function main() {
   });
 
   await expectReject(
-    'FR-ACT-02 app role cannot UPDATE activities',
+    'app role cannot UPDATE activities',
     () =>
       app.$executeRaw`UPDATE activities SET action = 'TAMPERED' WHERE id = ${activity.id}`,
     /permission denied/i,
   );
 
   await expectReject(
-    'FR-ACT-02 app role cannot DELETE activities',
+    'app role cannot DELETE activities',
     () => app.$executeRaw`DELETE FROM activities WHERE id = ${activity.id}`,
     /permission denied/i,
   );
@@ -242,7 +236,7 @@ async function main() {
       newValue: 'IN_PROGRESS',
     },
   });
-  check('FR-ACT-02 app role can INSERT activities', insertable.id > 0n);
+  check('app role can INSERT activities', insertable.id > 0n);
 
   await expectReject(
     'activities.entity_type restricted to the allowed set',
@@ -268,8 +262,6 @@ async function main() {
     /comments_body_check|check constraint/i,
   );
 
-  // --- Cleanup ---------------------------------------------------------------
-  // SRS 5.2 declares no ON DELETE CASCADE, so children must be removed in order.
   await owner.activity.deleteMany({ where: { projectId: project.id } });
   await owner.sprintIssue.deleteMany({ where: { issue: { projectId: project.id } } });
   await owner.bugDetails.deleteMany({ where: { issue: { projectId: project.id } } });

@@ -1,9 +1,5 @@
 import { HttpException, HttpStatus } from '@nestjs/common';
 
-/**
- * RFC 9457 Problem Details, with the `code` field the SRS 5.3 error catalogue adds.
- * Every error response in the API goes through this shape.
- */
 export interface ProblemDetails {
   type: string;
   title: string;
@@ -15,11 +11,9 @@ export interface ProblemDetails {
 }
 
 export interface ProblemOptions {
-  /** SRS error catalogue code, e.g. INVALID_CREDENTIALS. */
   code: string;
   title: string;
   detail?: string;
-  /** Extra members, e.g. `current` and `changedSince` on a version conflict. */
   extra?: Record<string, unknown>;
 }
 
@@ -47,8 +41,6 @@ function slug(code: string): string {
   return code.toLowerCase().replace(/_/g, '-');
 }
 
-// --- Shorthand constructors for the codes this milestone uses ----------------
-
 export const problems = {
   validation(detail: string, extra?: Record<string, unknown>) {
     return new ProblemException(HttpStatus.BAD_REQUEST, {
@@ -67,7 +59,6 @@ export const problems = {
     });
   },
 
-  /** FR-AUTH-01: unknown email and wrong password must be indistinguishable. */
   invalidCredentials() {
     return new ProblemException(HttpStatus.UNAUTHORIZED, {
       code: 'INVALID_CREDENTIALS',
@@ -100,7 +91,6 @@ export const problems = {
     });
   },
 
-  /** BR-03: non-members get 404, never 403, so membership cannot be probed. */
   notFound(detail = 'The requested resource does not exist.') {
     return new ProblemException(HttpStatus.NOT_FOUND, {
       code: 'NOT_FOUND',

@@ -6,7 +6,6 @@ services:
     container_name: stacklist-postgres
     restart: unless-stopped
     environment:
-      # The image superuser doubles as the schema owner and runs migrations.
       POSTGRES_USER: stacklist_owner
       POSTGRES_PASSWORD: stacklist_owner
       POSTGRES_DB: stacklist
@@ -14,7 +13,6 @@ services:
       - "5432:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
-      # Creates the unprivileged runtime role on first boot only.
       - ./server/prisma/init-roles.sql:/docker-entrypoint-initdb.d/10-init-roles.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U stacklist_owner -d stacklist"]

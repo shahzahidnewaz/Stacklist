@@ -18,8 +18,6 @@ export function LoginPage() {
       await login(email, password);
       navigate('/projects', { replace: true });
     } catch (caught) {
-      // FR-AUTH-01: the server returns the same message for an unknown email and a
-      // wrong password, so this never reveals which one was wrong.
       if (caught instanceof ApiError) {
         setError(caught.problem.detail ?? caught.problem.title);
       } else {

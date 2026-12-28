@@ -1,10 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-/**
- * Loads server/.env into process.env before the Nest app is created, so PrismaClient
- * and ConfigService see the same values they would in a normal run.
- */
 const envPath = join(__dirname, '..', '.env');
 
 for (const line of readFileSync(envPath, 'utf8').split('\n')) {

@@ -1,4 +1,3 @@
-/** Unit tests: fast, no database, no HTTP. */
 module.exports = {
   moduleFileExtensions: ['js', 'json', 'ts'],
   rootDir: '.',

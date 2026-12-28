@@ -1,11 +1,4 @@
 #!/usr/bin/env node
-// Local PostgreSQL 16 for development, from the `embedded-postgres` binaries.
-//
-// Usage: node scripts/postgres.mjs <start|stop|status>
-//
-// The cluster lives in server/.pgdata and is git-ignored. The application role is
-// deliberately NOT a superuser: FR-ACT-02 requires PostgreSQL to refuse UPDATE and
-// DELETE on activities for the application user, and superusers bypass that check.
 
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync } from 'node:fs';
@@ -45,7 +38,6 @@ function findBinDir() {
     if (existsSync(join(bin, exe('postgres')))) return bin;
   }
 
-  // Fall back to scanning a pnpm-style store layout.
   const stores = [join(serverDir, 'node_modules', '.pnpm'), join(serverDir, '..', 'node_modules', '.pnpm')];
   for (const store of stores) {
     if (!existsSync(store)) continue;
@@ -146,7 +138,6 @@ async function ensureRoleAndDatabase() {
   try {
     await client.connect();
 
-    // stacklist_owner owns the schema and runs migrations.
     const owner = await client.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [OWNER_USER]);
     if (owner.rowCount === 0) {
       await client.query(
@@ -155,8 +146,6 @@ async function ensureRoleAndDatabase() {
       console.log(`Created role "${OWNER_USER}".`);
     }
 
-    // stacklist_app is the runtime role. It owns nothing, so the REVOKE on activities
-    // (FR-ACT-02) cannot be bypassed by ownership.
     const app = await client.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [DB_USER]);
     if (app.rowCount === 0) {
       await client.query(
@@ -174,7 +163,6 @@ async function ensureRoleAndDatabase() {
     await client.end().catch(() => undefined);
   }
 
-  // PostgreSQL 15+ no longer grants CREATE on the public schema to everyone.
   const admin = new Client({ host: 'localhost', port: PORT, user: SUPERUSER, database: DB_NAME });
   try {
     await admin.connect();

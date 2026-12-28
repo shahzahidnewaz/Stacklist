@@ -8,7 +8,6 @@ coverage/
 .env.local
 .env.*.local
 
-# local PostgreSQL cluster managed by server/scripts/postgres.mjs
 server/.pgdata/
 server/.pglog
 server/.pgsock/

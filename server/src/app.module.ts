@@ -13,7 +13,6 @@ import { PrismaModule } from './prisma/prisma.module';
     ConfigModule.forRoot({
       isGlobal: true,
       cache: true,
-      // Fails boot when the environment is wrong, rather than weakening security silently.
       validate: validateEnv,
       envFilePath: ['.env'],
     }),
@@ -22,7 +21,6 @@ import { PrismaModule } from './prisma/prisma.module';
     HealthModule,
   ],
   providers: [
-    // Authentication and roles apply to every route unless marked @Public().
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
     { provide: APP_FILTER, useClass: ProblemDetailsFilter },
