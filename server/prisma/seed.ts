@@ -890,7 +890,6 @@ async function seedSprints(
     const endDate = addDays(startDate, 13);
     const plannedAt = dateOnly(spec.plannedAt);
     const isClosed = spec.status === 'CLOSED';
-    const isActive = spec.status === 'ACTIVE';
     const closedAt = isClosed ? addDays(endDate, 1) : null;
 
     const allNumbers = [...spec.atStart, ...spec.afterStart];
