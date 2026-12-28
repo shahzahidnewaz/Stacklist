@@ -85,7 +85,7 @@ export class AuthController {
   async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<void> {
     const presented = req.cookies?.[REFRESH_COOKIE] as string | undefined;
     await this.auth.logout(presented);
-    res.clearCookie(REFRESH_COOKIE, this.cookieOptions());
+    this.clearRefreshCookie(res);
   }
 
   // --- FR-AUTH-03 ------------------------------------------------------------
@@ -167,14 +167,24 @@ export class AuthController {
     return {
       httpOnly: true,
       sameSite: 'strict',
-      secure: this.config.get<boolean>('COOKIE_SECURE', false),
+      secure:
+        this.config.get<string | boolean>('COOKIE_SECURE', false) === true ||
+        this.config.get<string | boolean>('COOKIE_SECURE', false) === 'true',
       path: '/api/v1/auth',
-      maxAge: this.config.get<number>('JWT_REFRESH_TTL_DAYS', 7) * 24 * 60 * 60 * 1000,
     };
   }
 
   private setRefreshCookie(res: Response, token: string): void {
-    res.cookie(REFRESH_COOKIE, token, this.cookieOptions());
+    const ttlDays = Number(this.config.get<string | number>('JWT_REFRESH_TTL_DAYS', 7)) || 7;
+    res.cookie(REFRESH_COOKIE, token, {
+      ...this.cookieOptions(),
+      maxAge: ttlDays * 24 * 60 * 60 * 1000,
+    });
+  }
+
+  /** Express 5 deprecates maxAge on clearCookie: it always expires the cookie anyway. */
+  private clearRefreshCookie(res: Response): void {
+    res.clearCookie(REFRESH_COOKIE, this.cookieOptions());
   }
 }
 

@@ -16,8 +16,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint src prisma test",
     "test": "jest --runInBand",
-    "test:unit": "jest --runInBand --testPathIgnorePatterns test/",
-    "test:e2e": "jest --runInBand test/"
+    "test:unit": "jest --config jest.config.js --runInBand",
+    "test:e2e": "jest --config test/jest-e2e.json --runInBand"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

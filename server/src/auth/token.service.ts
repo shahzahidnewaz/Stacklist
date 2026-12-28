@@ -30,7 +30,8 @@ export class TokenService {
     });
 
     const refreshToken = randomBytes(48).toString('base64url');
-    const ttlDays = this.config.get<number>('JWT_REFRESH_TTL_DAYS', 7);
+    // Coerced: ConfigService returns a string when built straight from process.env.
+    const ttlDays = Number(this.config.get<string | number>('JWT_REFRESH_TTL_DAYS', 7)) || 7;
 
     await this.prisma.refreshToken.create({
       data: {

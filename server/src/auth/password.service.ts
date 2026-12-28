@@ -14,13 +14,23 @@ const MAX_LENGTH = 64;
 export class PasswordService {
   constructor(private readonly config: ConfigService) {}
 
+  /**
+   * ConfigService returns raw strings when it is built from process.env rather than
+   * through the validated EnvConfig, and the native binding rejects a string. Coerce
+   * so hashing cannot fail at runtime on a configuration path that was never validated.
+   */
+  private numeric(key: string, fallback: number): number {
+    const value = Number(this.config.get<string | number>(key, fallback));
+    return Number.isFinite(value) && value > 0 ? value : fallback;
+  }
+
   async hash(password: string): Promise<string> {
     this.assertMeetsPolicy(password);
     return hash(password, {
       algorithm: 2, // Argon2id
-      memoryCost: this.config.get<number>('ARGON2_MEMORY_KIB', 19456),
-      timeCost: this.config.get<number>('ARGON2_ITERATIONS', 2),
-      parallelism: this.config.get<number>('ARGON2_PARALLELISM', 1),
+      memoryCost: this.numeric('ARGON2_MEMORY_KIB', 19456),
+      timeCost: this.numeric('ARGON2_ITERATIONS', 2),
+      parallelism: this.numeric('ARGON2_PARALLELISM', 1),
     });
   }
 
@@ -37,8 +47,8 @@ export class PasswordService {
     try {
       const stored = parseOptions(passwordHash);
       return (
-        stored.memoryCost < this.config.get<number>('ARGON2_MEMORY_KIB', 19456) ||
-        stored.timeCost < this.config.get<number>('ARGON2_ITERATIONS', 2)
+        stored.memoryCost < this.numeric('ARGON2_MEMORY_KIB', 19456) ||
+        stored.timeCost < this.numeric('ARGON2_ITERATIONS', 2)
       );
     } catch {
       return true;
