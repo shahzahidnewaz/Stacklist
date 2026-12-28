@@ -10,6 +10,10 @@ import { PrismaModule } from './prisma/prisma.module';
 import { IssuesModule } from './issues/issues.module';
 import { ProjectsModule } from './projects/projects.module';
 import { SprintsModule } from './sprints/sprints.module';
+import { CommentsModule } from './comments/comments.module';
+import { ActivityModule } from './activity/activity.module';
+import { LinksModule } from './links/links.module';
+import { ReportsModule } from './reports/reports.module';
 
 @Module({
   imports: [
@@ -25,6 +29,10 @@ import { SprintsModule } from './sprints/sprints.module';
     ProjectsModule,
     IssuesModule,
     SprintsModule,
+    CommentsModule,
+    ActivityModule,
+    LinksModule,
+    ReportsModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: JwtAuthGuard },

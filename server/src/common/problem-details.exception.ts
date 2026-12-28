@@ -225,6 +225,30 @@ export const problems = {
     });
   },
 
+  commentEditWindowExpired() {
+    return new ProblemException(HttpStatus.FORBIDDEN, {
+      code: 'COMMENT_EDIT_WINDOW_EXPIRED',
+      title: 'The edit window has closed',
+      detail: 'A comment can only be edited within 15 minutes of posting.',
+    });
+  },
+
+  linkInvalid(detail = 'A bug may only link to a Story in the same project.') {
+    return new ProblemException(HttpStatus.UNPROCESSABLE_ENTITY, {
+      code: 'LINK_INVALID',
+      title: 'That link is not allowed',
+      detail,
+    });
+  },
+
+  methodNotAllowed(detail = 'Activity history is append-only and cannot be changed.') {
+    return new ProblemException(HttpStatus.METHOD_NOT_ALLOWED, {
+      code: 'METHOD_NOT_ALLOWED',
+      title: 'That method is not allowed here',
+      detail,
+    });
+  },
+
   temporarilyLocked(retryAfterSeconds: number) {
     return new ProblemException(HttpStatus.TOO_MANY_REQUESTS, {
       code: 'TEMPORARILY_LOCKED',
