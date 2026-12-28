@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { IsBoolean, IsDateString, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import { ToBoolean, ToInt } from '../../common/transforms';
 
 export class CreateProjectDto {
   @ApiProperty({ example: 'ECOM', description: '2-10 uppercase letters. Stored uppercase.' })
@@ -78,17 +79,20 @@ export class AddMemberDto {
 export class ListProjectsQueryDto {
   @ApiProperty({ required: false, default: false })
   @IsOptional()
+  @ToBoolean()
   @IsBoolean()
   includeArchived = false;
 
   @ApiProperty({ required: false, default: 1 })
   @IsOptional()
+  @ToInt()
   @IsInt()
   @Min(1)
   page = 1;
 
   @ApiProperty({ required: false, default: 25, maximum: 100 })
   @IsOptional()
+  @ToInt()
   @IsInt()
   @Min(1)
   @Max(100)

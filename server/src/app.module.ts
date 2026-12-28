@@ -7,6 +7,7 @@ import { ProblemDetailsFilter } from './common/problem-details.filter';
 import { validateEnv } from './config/env.validation';
 import { HealthModule } from './health/health.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { IssuesModule } from './issues/issues.module';
 import { ProjectsModule } from './projects/projects.module';
 
 @Module({
@@ -21,6 +22,7 @@ import { ProjectsModule } from './projects/projects.module';
     AuthModule,
     HealthModule,
     ProjectsModule,
+    IssuesModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: JwtAuthGuard },

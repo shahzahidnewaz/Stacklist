@@ -1,11 +1,7 @@
-import { ValidationPipe } from '@nestjs/common';
 import type { INestApplication } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
 import { PrismaClient } from '@prisma/client';
-import cookieParser from 'cookie-parser';
 import request from 'supertest';
-import { AppModule } from '../src/app.module';
-import { ProblemDetailsFilter } from '../src/common/problem-details.filter';
+import { createTestApp } from './setup-app';
 
 describe('Auth', () => {
   let app: INestApplication;
@@ -18,16 +14,7 @@ describe('Auth', () => {
   const createdEmails: string[] = [];
 
   beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
-
-    app = moduleRef.createNestApplication();
-    app.use(cookieParser());
-    app.setGlobalPrefix('api/v1');
-    app.useGlobalPipes(
-      new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
-    );
-    app.useGlobalFilters(new ProblemDetailsFilter());
-    await app.init();
+    app = await createTestApp();
   });
 
   afterAll(async () => {

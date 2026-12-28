@@ -14,7 +14,6 @@ export class ProjectsService {
   async list(actor: AuthenticatedUser, includeArchived: boolean, page: number, size: number) {
     const where: Prisma.ProjectWhereInput = {
       ...(includeArchived ? {} : { isArchived: false }),
-      // Admins administer users, not client work: they see only projects they belong to.
       members: { some: { userId: actor.id } },
     };
 
@@ -44,8 +43,6 @@ export class ProjectsService {
   }
 
   async create(actor: AuthenticatedUser, dto: CreateProjectDto) {
-    // The database stores keys uppercase and the unique index is on upper(key), so a
-    // duplicate is detected whether the caller typed "ecom" or "ECOM".
     const key = dto.key.trim().toUpperCase();
 
     if (!KEY_PATTERN.test(key)) {
@@ -80,8 +77,6 @@ export class ProjectsService {
           },
         });
 
-        // The creator is a member as well as the manager, so the project is
-        // immediately visible in their own list.
         await tx.projectMember.create({ data: { projectId: created.id, userId: actor.id } });
 
         return tx.project.findUniqueOrThrow({
@@ -92,7 +87,6 @@ export class ProjectsService {
 
       return this.toResponse(project);
     } catch (error) {
-      // Two concurrent creations of the same key race past the check above.
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         throw problems.projectKeyTaken(key);
       }
@@ -176,7 +170,6 @@ export class ProjectsService {
     if (!membership) throw problems.notFound('That user is not a member of this project.');
 
     await this.prisma.$transaction([
-      // Removing someone keeps their history but leaves their issues unassigned.
       this.prisma.issue.updateMany({
         where: { projectId: project.id, assigneeId: userId },
         data: { assigneeId: null },
@@ -187,10 +180,6 @@ export class ProjectsService {
     ]);
   }
 
-  /**
-   * Resolves a project by key and fails with 404 unless the caller is a member.
-   * Non-members must not be able to tell "exists but forbidden" from "does not exist".
-   */
   async requireMembership(key: string, actor: AuthenticatedUser) {
     const normalized = key.trim().toUpperCase();
 
@@ -206,7 +195,6 @@ export class ProjectsService {
     return project;
   }
 
-  /** Resolves a project the caller manages, for mutations that require it. */
   async requireManager(key: string, actor: AuthenticatedUser) {
     const project = await this.requireMembership(key, actor);
     this.assertCanManage(actor);
