@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { apiRequest, setAccessToken } from '../api/client';
+import { apiRequest, refreshSession, setAccessToken } from '../api/client';
 import type { User } from '../api/types';
 
 interface AuthContextValue {
@@ -38,13 +38,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     async function restore() {
       try {
-        const refreshed = await apiRequest<LoginResponse>('/auth/refresh', {
-          method: 'POST',
-          body: '{}',
-        });
+        const ok = await refreshSession();
         if (cancelled) return;
-        setAccessToken(refreshed.accessToken);
-        setUser(refreshed.user);
+
+        if (!ok) {
+          setAccessToken(null);
+          setUser(null);
+          return;
+        }
+
+        const profile = await apiRequest<User>('/auth/me');
+        if (cancelled) return;
+        setUser(profile);
       } catch {
         if (!cancelled) {
           setAccessToken(null);

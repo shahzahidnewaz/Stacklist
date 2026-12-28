@@ -119,7 +119,28 @@ Unfinished issues keep their status and are re-ranked above everything already i
 backlog, preserving their relative order. The spacing is sized from the current backlog
 so the returned block cannot collide with existing ranks.
 
-### 2.10 Fixed key and sprint rules
+### 2.10 The burndown is reconstructed from history
+
+Remaining points are computed from the `activities` status changes up to each day, not
+from the current status of the issues. That is what makes reopening a Done issue raise
+the remaining figure on the day it happened instead of silently rewriting the past.
+
+### 2.11 A sprint report counts the whole sprint
+
+Issues returned to the backlog at close are still part of the sprint, so the report
+counts every link that was never removed. Filtering on the open flag would report only
+what finished.
+
+### 2.12 Refresh rotation distinguishes a race from a theft
+
+Rotating a refresh token claims it with a conditional update, so two concurrent
+refreshes cannot both succeed. Presenting an already-rotated token again is refused, but
+the session is only destroyed when the replacement has itself been consumed — that is
+what proves the token was stolen rather than duplicated by a second tab or a retry.
+Revocation follows the rotation chain, so a stolen token cannot sign the user out of
+their other devices.
+
+### 2.13 Fixed key and sprint rules
 
 - Project keys match `^[A-Z]{2,10}$` — letters only, no digits.
 - A sprint runs exactly 14 days: `end_date = start_date + 13`, enforced by a `CHECK`.
@@ -185,6 +206,22 @@ cookies disabled will be signed out on every reload. `window.__stacklistToken()`
 the current token so browser tests can drive the API through the app's own session.
 
 ### 4.6 Board conflicts are not merged
+
+Dragging a card sends its version as `If-Match`. If someone else moved it first the
+server returns 409 and the board refetches, so the card snaps back to its real column.
+The board does not attempt to merge the two moves.
+
+### 4.7 Reopened work counts against the completion figure
+
+A closed sprint freezes its completed points at close. Reopening an issue afterwards
+raises the burndown, but the frozen `completed_points` on a closed sprint does not
+change, because the report is a record of the review rather than a live view.
+
+### 4.8 Dashboard workload ignores the member filter
+
+The workload table lists every member of the selected projects so a manager can compare
+them. Applying the member filter to it would defeat its purpose, so only the project,
+sprint and type filters affect the other widgets.
 
 Dragging a card sends its version as `If-Match`. If someone else moved it first the
 server returns 409 and the board refetches, so the card snaps back to its real column.

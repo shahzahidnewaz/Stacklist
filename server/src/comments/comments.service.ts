@@ -60,10 +60,7 @@ export class CommentsService {
     return this.toResponse(comment);
   }
 
-  /**
-   * Only the author may edit, and only within 15 minutes of posting. Both versions are
-   * kept: the comment shows an edited marker and the activity log holds the original.
-   */
+
   async update(commentId: string, actor: AuthenticatedUser, body: string) {
     const comment = await this.requireComment(commentId, actor);
 

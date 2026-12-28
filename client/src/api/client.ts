@@ -25,7 +25,7 @@ export class ApiError extends Error {
 }
 
 let accessToken: string | null = null;
-let refreshInFlight: Promise<string | null> | null = null;
+let refreshInFlight: Promise<boolean> | null = null;
 
 export function setAccessToken(token: string | null): void {
   accessToken = token;
@@ -95,20 +95,32 @@ async function parse<T>(response: Response): Promise<T> {
   return payload as T;
 }
 
-function refreshOnce(): Promise<string | null> {
-  refreshInFlight ??= (async () => {
+
+export function refreshSession(): Promise<boolean> {
+  if (refreshInFlight) return refreshInFlight;
+
+  refreshInFlight = (async () => {
     try {
       const response = await send('/auth/refresh', { method: 'POST', body: '{}' });
-      if (!response.ok) return null;
+      if (!response.ok) return false;
       const body = (await response.json()) as { accessToken: string };
       setAccessToken(body.accessToken);
-      return body.accessToken;
+      return true;
     } catch {
-      return null;
+      return false;
     } finally {
-      refreshInFlight = null;
+      setTimeout(() => {
+        refreshInFlight = null;
+      }, 0);
     }
   })();
 
   return refreshInFlight;
+}
+
+function refreshOnce(): Promise<string | null> {
+  const token = getAccessToken();
+  if (token) return Promise.resolve(token);
+
+  return refreshSession().then((ok) => (ok ? getAccessToken() : null));
 }

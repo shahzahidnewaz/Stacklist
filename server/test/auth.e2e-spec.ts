@@ -123,7 +123,7 @@ describe('Auth', () => {
     expect(results.filter((r) => r.status === 200)).toHaveLength(1);
     expect(results.filter((r) => r.status === 401)).toHaveLength(1);
 
-    // The winner's replacement still works, so a race does not sign the user out.
+
     const winner = results.find((r) => r.status === 200)!;
     const replacement = (winner.headers['set-cookie']?.[0] as string).split('=')[1].split(';')[0];
     await request(app.getHttpServer())
@@ -141,7 +141,7 @@ describe('Auth', () => {
 
     await agent.post('/api/v1/auth/logout').expect(204);
 
-    // Replaying a logged-out token is refused, but must not revoke other sessions.
+
     await request(app.getHttpServer())
       .post('/api/v1/auth/refresh')
       .send({ refreshToken: token })

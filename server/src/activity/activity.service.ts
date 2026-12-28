@@ -44,11 +44,6 @@ export class ActivityService {
     return rows.map((row) => this.toResponse(row));
   }
 
-  /**
-   * History is append-only. There is no update or delete path anywhere, and the
-   * database refuses both for the application role, so this is the explicit answer
-   * for a caller that tries.
-   */
   mutate(): never {
     throw problems.methodNotAllowed();
   }

@@ -21,11 +21,7 @@ export class ReportsService {
     private readonly projects: ProjectsService,
   ) {}
 
-  /**
-   * Remaining points per day, reconstructed from the status history rather than from
-   * the current state, so reopening an issue correctly raises the remaining figure on
-   * the day it happened.
-   */
+
   async burndown(sprintId: string, actor: AuthenticatedUser) {
     const sprint = await this.requireSprint(sprintId, actor);
 

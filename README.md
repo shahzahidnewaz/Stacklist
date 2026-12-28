@@ -2,9 +2,8 @@
 
 Agile project and issue management, Jira-style.
 
-**Status: milestone 3 — sprints and board.** The database, authentication, projects,
-issue lifecycle, sprint planning and the scrum board are complete and verified.
-Comments, the activity feed and reports are not yet built.
+**Status: milestone 4 — collaboration and reporting.** Everything in the specification
+is implemented and verified.
 
 | Area | State |
 | ---- | ----- |
@@ -15,9 +14,10 @@ Comments, the activity feed and reports are not yet built.
 | Issues: create, edit, workflow, backlog ranking, search | done |
 | Sprints: plan, start, close, scope change, history | done |
 | Board: four columns, drag and drop, filters, 5-second refresh | done |
+| Comments, activity history, bug-to-story links | done |
+| Burndown, sprint report, dashboard, workload | done |
 | Health and readiness probes | done |
 | Lint, typecheck, CI, Docker, Playwright, k6 | wired |
-| Comments, activity feed, burndown, reports, dashboard | not started |
 
 Read [`docs/DECISIONS.md`](docs/DECISIONS.md) for the design decisions and known
 limitations.
@@ -96,8 +96,8 @@ npm run dev:client    # SPA on http://localhost:5173
 
 ```bash
 npm run test:unit -w server      # 18 unit tests
-npm run test:e2e  -w server      # 107 API tests against real PostgreSQL
-npm run test:e2e                 # 9 Playwright browser tests
+npm run test:e2e  -w server      # 134 API tests against real PostgreSQL
+npm run test:e2e                 # 15 Playwright browser tests
 npm run test:k6                  # needs k6 installed
 ```
 
@@ -120,12 +120,17 @@ server/
   src/projects/                 project CRUD and membership
   src/issues/                   issue lifecycle, optimistic locking, ranking, search
   src/sprints/                  sprint planning, lifecycle, board
+  src/comments/                 comment thread with the edit window
+  src/activity/                 append-only change history
+  src/links/                    bug-to-story links
+  src/reports/                  burndown, sprint report, dashboard, workload
   src/health/                   /health, /ready
   scripts/postgres.mjs          local PostgreSQL 16 without Docker
 client/
   src/api/                      fetch wrapper, token refresh, typed hooks
   src/auth/                     session context with reload restore, route guard
-  src/pages/                    sign-in, projects, backlog, issue detail, board, sprints
+  src/pages/                    sign-in, projects, backlog, issue detail, board,
+                                sprints, sprint report, dashboard
 tests/
   playwright/                   smoke tests
   k6/                           performance suite
