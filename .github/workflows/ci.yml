@@ -135,7 +135,7 @@ jobs:
   performance:
     name: k6 performance suite
     runs-on: ubuntu-latest
-    if: github.event_name == 'schedule' && vars.K6_TARGET_URL != ''
+    if: ${{ github.event_name == 'schedule' && vars.K6_TARGET_URL != '' }}
     env:
       K6_TARGET_URL: ${{ vars.K6_TARGET_URL }}
     steps:

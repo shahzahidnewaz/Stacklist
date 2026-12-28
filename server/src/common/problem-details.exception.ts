@@ -107,6 +107,84 @@ export const problems = {
     });
   },
 
+  unprocessable(detail: string, extra?: Record<string, unknown>) {
+    return new ProblemException(HttpStatus.UNPROCESSABLE_ENTITY, {
+      code: 'VALIDATION_FAILED',
+      title: 'The request is not valid',
+      detail,
+      extra,
+    });
+  },
+
+  fieldImmutable(field: string) {
+    return new ProblemException(HttpStatus.UNPROCESSABLE_ENTITY, {
+      code: 'FIELD_IMMUTABLE',
+      title: 'That field cannot be changed',
+      detail: `\`${field}\` cannot be changed after creation.`,
+      extra: { field },
+    });
+  },
+
+  invalidTransition(from: string, to: string) {
+    return new ProblemException(HttpStatus.UNPROCESSABLE_ENTITY, {
+      code: 'INVALID_TRANSITION',
+      title: 'That status change is not allowed',
+      detail: `An issue cannot move from ${from} to ${to}.`,
+      extra: { from, to },
+    });
+  },
+
+  assigneeNotMember(detail = 'The assignee must be a member of this project.') {
+    return new ProblemException(HttpStatus.UNPROCESSABLE_ENTITY, {
+      code: 'ASSIGNEE_NOT_MEMBER',
+      title: 'The assignee is not a member of this project',
+      detail,
+    });
+  },
+
+  invalidPoints(value: number) {
+    return new ProblemException(HttpStatus.UNPROCESSABLE_ENTITY, {
+      code: 'INVALID_POINTS',
+      title: 'Story points must be 1, 2, 3, 5, 8, 13 or 21',
+      detail: `${value} is not an allowed story-point value.`,
+      extra: { field: 'storyPoints', allowed: [1, 2, 3, 5, 8, 13, 21] },
+    });
+  },
+
+  projectKeyTaken(key: string) {
+    return new ProblemException(HttpStatus.CONFLICT, {
+      code: 'PROJECT_KEY_TAKEN',
+      title: 'That project key is already in use',
+      detail: `A project with the key ${key} already exists.`,
+      extra: { field: 'key' },
+    });
+  },
+
+  projectArchived(detail = 'An archived project is read-only.') {
+    return new ProblemException(HttpStatus.CONFLICT, {
+      code: 'PROJECT_ARCHIVED',
+      title: 'This project is archived',
+      detail,
+    });
+  },
+
+  versionConflict(current: unknown, changedSince: string[]) {
+    return new ProblemException(HttpStatus.CONFLICT, {
+      code: 'VERSION_CONFLICT',
+      title: 'Someone else changed this issue first',
+      detail: 'Re-apply your change on the current version.',
+      extra: { issue: current, changedSince },
+    });
+  },
+
+  preconditionRequired(detail = 'An If-Match header with the issue version is required.') {
+    return new ProblemException(HttpStatus.PRECONDITION_REQUIRED, {
+      code: 'PRECONDITION_REQUIRED',
+      title: 'The If-Match header is required',
+      detail,
+    });
+  },
+
   temporarilyLocked(retryAfterSeconds: number) {
     return new ProblemException(HttpStatus.TOO_MANY_REQUESTS, {
       code: 'TEMPORARILY_LOCKED',
