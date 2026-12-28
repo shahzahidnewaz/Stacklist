@@ -107,6 +107,58 @@ describe('Auth', () => {
     expect(replay.body.code).toBe('UNAUTHENTICATED');
   });
 
+  it('lets only one of two concurrent refreshes succeed', async () => {
+    const { email } = await createUser();
+    const login = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email, password: PASSWORD })
+      .expect(200);
+    const token = (login.headers['set-cookie']?.[0] as string).split('=')[1].split(';')[0];
+
+    const results = await Promise.all([
+      request(app.getHttpServer()).post('/api/v1/auth/refresh').send({ refreshToken: token }),
+      request(app.getHttpServer()).post('/api/v1/auth/refresh').send({ refreshToken: token }),
+    ]);
+
+    expect(results.filter((r) => r.status === 200)).toHaveLength(1);
+    expect(results.filter((r) => r.status === 401)).toHaveLength(1);
+
+    // The winner's replacement still works, so a race does not sign the user out.
+    const winner = results.find((r) => r.status === 200)!;
+    const replacement = (winner.headers['set-cookie']?.[0] as string).split('=')[1].split(';')[0];
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/refresh')
+      .send({ refreshToken: replacement })
+      .expect(200);
+  });
+
+  it('does not treat a logged-out token as a stolen one', async () => {
+    const { email } = await createUser();
+    const agent = request.agent(app.getHttpServer());
+
+    const login = await agent.post('/api/v1/auth/login').send({ email, password: PASSWORD }).expect(200);
+    const token = (login.headers['set-cookie']?.[0] as string).split('=')[1].split(';')[0];
+
+    await agent.post('/api/v1/auth/logout').expect(204);
+
+    // Replaying a logged-out token is refused, but must not revoke other sessions.
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/refresh')
+      .send({ refreshToken: token })
+      .expect(401);
+
+    const second = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email, password: PASSWORD })
+      .expect(200);
+    const secondToken = (second.headers['set-cookie']?.[0] as string).split('=')[1].split(';')[0];
+
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/refresh')
+      .send({ refreshToken: secondToken })
+      .expect(200);
+  });
+
   it('revokes the session on logout', async () => {
     const { email } = await createUser();
     const agent = request.agent(app.getHttpServer());

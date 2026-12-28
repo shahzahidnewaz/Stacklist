@@ -1,6 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from './client';
-import type { Board, Issue, Page, Project, Sprint } from './types';
+import type {
+  ActivityEntry,
+  Board,
+  Burndown,
+  Comment,
+  Dashboard,
+  Issue,
+  IssueLink,
+  Page,
+  Project,
+  Sprint,
+  SprintReport,
+} from './types';
 
 export function useProjects(includeArchived = false) {
   return useQuery({
@@ -201,4 +213,89 @@ export function useSprintAction(projectKey: string) {
   });
 
   return { addIssue, removeIssue, start, close };
+}
+
+export function useComments(issueKey: string | undefined) {
+  return useQuery({
+    queryKey: ['comments', issueKey],
+    queryFn: () => apiRequest<Comment[]>(`/issues/${issueKey}/comments`),
+    enabled: Boolean(issueKey),
+  });
+}
+
+export function useCreateComment(issueKey: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (body: string) =>
+      apiRequest<Comment>(`/issues/${issueKey}/comments`, {
+        method: 'POST',
+        body: JSON.stringify({ body }),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['comments', issueKey] });
+      void queryClient.invalidateQueries({ queryKey: ['activity', issueKey] });
+    },
+  });
+}
+
+export function useEditComment(issueKey: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: string }) =>
+      apiRequest<Comment>(`/comments/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ body }),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['comments', issueKey] });
+      void queryClient.invalidateQueries({ queryKey: ['activity', issueKey] });
+    },
+  });
+}
+
+export function useIssueActivity(issueKey: string | undefined) {
+  return useQuery({
+    queryKey: ['activity', issueKey],
+    queryFn: () => apiRequest<ActivityEntry[]>(`/issues/${issueKey}/activity`),
+    enabled: Boolean(issueKey),
+  });
+}
+
+export function useIssueLinks(issueKey: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: ['links', issueKey],
+    queryFn: () => apiRequest<IssueLink[]>(`/issues/${issueKey}/links`),
+    enabled: Boolean(issueKey) && enabled,
+  });
+}
+
+export function useBurndown(sprintId: string | undefined) {
+  return useQuery({
+    queryKey: ['burndown', sprintId],
+    queryFn: () => apiRequest<Burndown>(`/sprints/${sprintId}/burndown`),
+    enabled: Boolean(sprintId),
+  });
+}
+
+export function useSprintReport(sprintId: string | undefined) {
+  return useQuery({
+    queryKey: ['sprint-report', sprintId],
+    queryFn: () => apiRequest<SprintReport>(`/sprints/${sprintId}/report`),
+    enabled: Boolean(sprintId),
+  });
+}
+
+export function useDashboard(filters: Record<string, string | undefined>) {
+  const params = new URLSearchParams();
+  for (const [name, value] of Object.entries(filters)) {
+    if (value) params.set(name, value);
+  }
+  const query = params.toString();
+
+  return useQuery({
+    queryKey: ['dashboard', filters],
+    queryFn: () => apiRequest<Dashboard>(`/dashboard${query ? `?${query}` : ''}`),
+  });
 }

@@ -1,7 +1,17 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ApiError } from '../api/client';
-import { useIssue, useTransitionIssue, useUpdateIssue, VersionConflictError } from '../api/hooks';
+import {
+  useComments,
+  useCreateComment,
+  useEditComment,
+  useIssue,
+  useIssueActivity,
+  useIssueLinks,
+  useTransitionIssue,
+  useUpdateIssue,
+  VersionConflictError,
+} from '../api/hooks';
 import {
   ALLOWED_TRANSITIONS,
   PRIORITY_LABELS,
@@ -16,6 +26,16 @@ export function IssuePage() {
   const update = useUpdateIssue(key ?? '');
   const transition = useTransitionIssue(key ?? '');
 
+  const issueKey = key ?? '';
+  const comments = useComments(key);
+  const activity = useIssueActivity(key);
+  const links = useIssueLinks(key, issueQuery.data?.type === 'BUG');
+  const createComment = useCreateComment(issueKey);
+  const editComment = useEditComment(issueKey);
+
+  const [commentBody, setCommentBody] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingBody, setEditingBody] = useState('');
   const [conflict, setConflict] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [titleDraft, setTitleDraft] = useState<string | null>(null);
@@ -32,6 +52,28 @@ export function IssuePage() {
 
   const issue = issueQuery.data;
   const allowed = ALLOWED_TRANSITIONS[issue.status];
+
+  async function submitComment() {
+    setError(null);
+    if (!commentBody.trim()) return;
+    try {
+      await createComment.mutateAsync(commentBody);
+      setCommentBody('');
+    } catch (caught) {
+      setError(caught instanceof ApiError ? (caught.problem.detail ?? caught.problem.title) : 'The comment failed.');
+    }
+  }
+
+  async function submitEdit(id: string) {
+    setError(null);
+    try {
+      await editComment.mutateAsync({ id, body: editingBody });
+      setEditingId(null);
+      setEditingBody('');
+    } catch (caught) {
+      setError(caught instanceof ApiError ? (caught.problem.detail ?? caught.problem.title) : 'The edit failed.');
+    }
+  }
 
   async function applyChange(body: Record<string, unknown>) {
     setError(null);
@@ -155,6 +197,114 @@ export function IssuePage() {
             </button>
           ))}
         </div>
+      </section>
+
+      {links.data && links.data.length > 0 && (
+        <section>
+          <h2>Linked stories</h2>
+          <ul className="plan-list">
+            {links.data.map((link) => (
+              <li key={link.storyKey}>
+                <Link to={`/issues/${link.storyKey}`} className="key">{link.storyKey}</Link>
+                <span className="title">{link.title}</span>
+                <span className="points">{STATUS_LABELS[link.status]}</span>
+                <span />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section className="comments">
+        <h2>Comments <span className="count">{comments.data?.length ?? 0}</span></h2>
+
+        {comments.isLoading && <p>Loading comments…</p>}
+
+        <ul className="comment-list">
+          {comments.data?.map((comment) => (
+            <li key={comment.id}>
+              <div className="comment-head">
+                <strong>{comment.author.fullName}</strong>
+                <time dateTime={comment.createdAt}>{new Date(comment.createdAt).toLocaleString()}</time>
+                {comment.isEdited && <span className="meta">(edited)</span>}
+                {editingId !== comment.id && (
+                  <button
+                    type="button"
+                    className="link-button"
+                    onClick={() => {
+                      setEditingId(comment.id);
+                      setEditingBody(comment.body);
+                    }}
+                  >
+                    Edit
+                  </button>
+                )}
+              </div>
+
+              {editingId === comment.id ? (
+                <div className="comment-edit">
+                  <label htmlFor={`edit-${comment.id}`} className="sr-only">Edit comment</label>
+                  <textarea
+                    id={`edit-${comment.id}`}
+                    value={editingBody}
+                    onChange={(e) => setEditingBody(e.target.value)}
+                    rows={3}
+                    maxLength={5000}
+                  />
+                  <div className="comment-actions">
+                    <button type="button" onClick={() => void submitEdit(comment.id)}>Save</button>
+                    <button type="button" className="secondary" onClick={() => setEditingId(null)}>Cancel</button>
+                  </div>
+                </div>
+              ) : (
+                <p className="comment-body">{comment.body}</p>
+              )}
+            </li>
+          ))}
+        </ul>
+
+        <form
+          className="comment-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void submitComment();
+          }}
+        >
+          <label htmlFor="new-comment">Add a comment</label>
+          <textarea
+            id="new-comment"
+            value={commentBody}
+            onChange={(e) => setCommentBody(e.target.value)}
+            rows={3}
+            maxLength={5000}
+            required
+          />
+          <button type="submit" disabled={createComment.isPending}>
+            {createComment.isPending ? 'Posting…' : 'Comment'}
+          </button>
+        </form>
+      </section>
+
+      <section className="activity">
+        <h2>Activity</h2>
+        {activity.isLoading && <p>Loading activity…</p>}
+        <ol className="activity-list">
+          {activity.data?.map((entry) => (
+            <li key={entry.id}>
+              <strong>{entry.actor.fullName}</strong>{' '}
+              {entry.field ? (
+                <>
+                  changed {entry.field}
+                  {entry.oldValue ? ` from ${entry.oldValue}` : ''}
+                  {entry.newValue ? ` to ${entry.newValue}` : ''}
+                </>
+              ) : (
+                entry.action.toLowerCase().replace(/_/g, ' ')
+              )}
+              <time dateTime={entry.createdAt}> {new Date(entry.createdAt).toLocaleString()}</time>
+            </li>
+          ))}
+        </ol>
       </section>
 
       {issue.bugDetails && (

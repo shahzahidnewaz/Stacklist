@@ -5,6 +5,8 @@ import { ProjectPage } from './pages/ProjectPage';
 import { IssuePage } from './pages/IssuePage';
 import { BoardPage } from './pages/BoardPage';
 import { SprintsPage } from './pages/SprintsPage';
+import { DashboardPage } from './pages/DashboardPage';
+import { SprintReportPage } from './pages/SprintReportPage';
 import { ChangePasswordPage } from './pages/ChangePasswordPage';
 import { RequireAuth } from './auth/RequireAuth';
 
@@ -57,6 +59,22 @@ export function App() {
         element={
           <RequireAuth>
             <IssuePage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard"
+        element={
+          <RequireAuth>
+            <DashboardPage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/sprints/:id/report"
+        element={
+          <RequireAuth>
+            <SprintReportPage />
           </RequireAuth>
         }
       />

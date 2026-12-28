@@ -54,6 +54,22 @@ export class TokenService {
     if (!stored) return null;
 
     if (stored.revokedAt) {
+      // A token revoked by logout or deactivation is simply dead; treating that as
+      // compromise would sign a legitimate user out of every device they own.
+      if (!stored.replacedBy) return null;
+
+      // The token was rotated. If its replacement is still live, this is a duplicate
+      // submission from a second tab or a retry, not a theft — refuse it without
+      // destroying the session. Only once the replacement has itself been consumed
+      // does reuse prove the token was stolen.
+      const successor = await this.prisma.refreshToken.findUnique({
+        where: { tokenHash: stored.replacedBy },
+        select: { revokedAt: true },
+      });
+
+      // No successor row yet means the winning refresh has not recorded its
+      // replacement, which is a race rather than a theft.
+      if (!successor || !successor.revokedAt) return null;
 
       await this.revokeAllForUser(stored.userId);
       return null;
@@ -62,11 +78,21 @@ export class TokenService {
     if (stored.expiresAt.getTime() <= Date.now()) return null;
     if (!stored.user.isActive) return null;
 
+    // Claim the token before issuing its replacement. Without this, two concurrent
+    // refreshes both read the token as live, both rotate it, and the loser's token
+    // looks like reuse on its next use — signing the user out everywhere.
+    const claimed = await this.prisma.refreshToken.updateMany({
+      where: { id: stored.id, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+
+    if (claimed.count === 0) return null;
+
     const tokens = await this.issue(stored.user.id, stored.user.email, stored.user.role);
 
     await this.prisma.refreshToken.update({
       where: { id: stored.id },
-      data: { revokedAt: new Date(), replacedBy: this.hash(tokens.refreshToken) },
+      data: { replacedBy: this.hash(tokens.refreshToken) },
     });
 
     return { tokens, userId: stored.userId };

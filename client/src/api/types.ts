@@ -160,3 +160,112 @@ export interface Board {
   sprint: Sprint | null;
   columns: BoardColumn[];
 }
+
+export interface Comment {
+  id: string;
+  body: string;
+  author: { id: string; fullName: string; email: string };
+  createdAt: string;
+  editedAt: string | null;
+  isEdited: boolean;
+}
+
+export interface ActivityEntry {
+  id: string;
+  entityType: string;
+  entityId: string;
+  action: string;
+  field: string | null;
+  oldValue: string | null;
+  newValue: string | null;
+  createdAt: string;
+  actor: { id: string; fullName: string };
+}
+
+export interface IssueLink {
+  storyKey: string;
+  title: string;
+  status: IssueStatus;
+  createdAt: string;
+}
+
+export interface BurndownPoint {
+  day: number;
+  date: string;
+  remainingPoints: number;
+  completedPoints: number;
+}
+
+export interface Burndown {
+  sprint: {
+    id: string;
+    name: string;
+    status: SprintStatus;
+    startDate: string;
+    endDate: string;
+    committedPoints: number;
+  };
+  totalDays: number;
+  series: BurndownPoint[];
+  ideal: { day: number; remainingPoints: number }[];
+}
+
+export interface SprintReport {
+  sprint: {
+    id: string;
+    name: string;
+    goal: string;
+    status: SprintStatus;
+    startDate: string;
+    endDate: string;
+    closedAt: string | null;
+  };
+  committedPoints: number;
+  completedPoints: number;
+  completionPercent: number;
+  issuesCompleted: number;
+  issuesNotCompleted: number;
+  issuesAddedAfterStart: number;
+  pointsAddedAfterStart: number;
+  totalIssues: number;
+}
+
+export interface WorkloadRow {
+  user: { id: string; fullName: string; email: string };
+  openIssues: number;
+  openPoints: number;
+  byStatus: Record<string, number>;
+}
+
+export interface Dashboard {
+  filters: { project: string | null; sprint: string | null; member: string | null; type: string | null };
+  activeProjects: { key: string; name: string }[];
+  issuesByProject: { key: string; name: string; count: number }[];
+  issuesByType: Record<string, number>;
+  issuesByPriority: Record<string, number>;
+  issuesByStatus: Record<string, number>;
+  activeSprintProgress: {
+    sprintId: string;
+    name: string;
+    committedPoints: number;
+    totalPoints: number;
+    completedPoints: number;
+    remainingPoints: number;
+    issueCount: number;
+  }[];
+  completedPoints: number;
+  remainingPoints: number;
+  bugsBySeverity: Record<string, number>;
+  bugsByStatus: Record<string, number>;
+  sprintHistory: {
+    sprintId: string;
+    name: string;
+    startDate: string;
+    endDate: string;
+    committedPoints: number;
+    completedPoints: number;
+    completionPercent: number;
+  }[];
+  workload: { members: WorkloadRow[]; unassigned: { openIssues: number; openPoints: number } };
+  totals: { issues: number; bugs: number; openIssues: number };
+}

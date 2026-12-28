@@ -11,6 +11,7 @@ export function ProjectsPage() {
     <main className="projects">
       <header>
         <h1>Projects</h1>
+        <Link to="/dashboard" className="button-link">Dashboard</Link>
         <label className="inline">
           <input
             type="checkbox"

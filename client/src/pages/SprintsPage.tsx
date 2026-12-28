@@ -205,7 +205,7 @@ export function SprintsPage() {
                 <th scope="col">Dates</th>
                 <th scope="col">Committed</th>
                 <th scope="col">Completed</th>
-                <th scope="col">Issues</th>
+                <th scope="col">Report</th>
               </tr>
             </thead>
             <tbody>
@@ -215,7 +215,9 @@ export function SprintsPage() {
                   <td>{sprint.startDate} to {sprint.endDate}</td>
                   <td>{sprint.committedPoints ?? '—'}</td>
                   <td>{sprint.completedPoints ?? '—'}</td>
-                  <td>{sprint.issueCount}</td>
+                  <td>
+                    <Link to={`/sprints/${sprint.id}/report`}>Report</Link>
+                  </td>
                 </tr>
               ))}
             </tbody>
