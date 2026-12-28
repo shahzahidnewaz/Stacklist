@@ -185,6 +185,46 @@ export const problems = {
     });
   },
 
+  sprintEmpty() {
+    return new ProblemException(HttpStatus.UNPROCESSABLE_ENTITY, {
+      code: 'SPRINT_EMPTY',
+      title: 'The sprint has no issues',
+      detail: 'Add at least one issue before starting the sprint.',
+    });
+  },
+
+  activeSprintExists() {
+    return new ProblemException(HttpStatus.CONFLICT, {
+      code: 'ACTIVE_SPRINT_EXISTS',
+      title: 'This project already has an active sprint',
+      detail: 'Close the active sprint before starting another.',
+    });
+  },
+
+  sprintNotActive(detail = 'The sprint is not active.') {
+    return new ProblemException(HttpStatus.UNPROCESSABLE_ENTITY, {
+      code: 'SPRINT_NOT_ACTIVE',
+      title: 'The sprint is not active',
+      detail,
+    });
+  },
+
+  sprintClosed(detail = 'A closed sprint is read-only.') {
+    return new ProblemException(HttpStatus.CONFLICT, {
+      code: 'SPRINT_CLOSED',
+      title: 'This sprint is closed',
+      detail,
+    });
+  },
+
+  issueAlreadyInSprint(detail = 'That issue is already in an open sprint.') {
+    return new ProblemException(HttpStatus.UNPROCESSABLE_ENTITY, {
+      code: 'ISSUE_ALREADY_IN_SPRINT',
+      title: 'The issue is already in a sprint',
+      detail,
+    });
+  },
+
   temporarilyLocked(retryAfterSeconds: number) {
     return new ProblemException(HttpStatus.TOO_MANY_REQUESTS, {
       code: 'TEMPORARILY_LOCKED',
