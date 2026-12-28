@@ -97,7 +97,29 @@ A project or issue the caller is not a member of returns 404, so membership cann
 probed by comparing responses. Administrators are not an exception: they administer
 users, not client work, and see only projects they belong to.
 
-### 2.7 Fixed key and sprint rules
+### 2.7 Starting a sprint is a race-safe claim
+
+`POST /sprints/{id}/start` freezes the commitment and claims the one-active-sprint slot
+with a conditional `UPDATE ... WHERE status = 'PLANNED'`, guarded by the partial unique
+index on `sprints (project_id) WHERE status = 'ACTIVE'`. When two managers start
+different sprints at the same moment, exactly one update matches and the other gets
+409 `ACTIVE_SPRINT_EXISTS`. A read-then-write would let both believe they succeeded.
+An API test fires both starts concurrently and asserts one winner and one loser.
+
+### 2.8 Backlog membership is the removal marker, not the open flag
+
+An issue is out of the backlog while it has any sprint link with `removed_at IS NULL`.
+After a sprint closes, Done issues stay in it for history with `is_open = false`, so
+filtering on `is_open` would wrongly return them to the backlog. The backlog query and
+the close logic both filter on `removed_at`.
+
+### 2.9 Closing returns unfinished work above the backlog
+
+Unfinished issues keep their status and are re-ranked above everything already in the
+backlog, preserving their relative order. The spacing is sized from the current backlog
+so the returned block cannot collide with existing ranks.
+
+### 2.10 Fixed key and sprint rules
 
 - Project keys match `^[A-Z]{2,10}$` — letters only, no digits.
 - A sprint runs exactly 14 days: `end_date = start_date + 13`, enforced by a `CHECK`.
@@ -159,7 +181,14 @@ non-overlapping edits, which would need per-field comparison on the client.
 
 Session state is restored on reload by calling `/auth/refresh`, which reads the HttpOnly
 cookie. A full page reload therefore costs one extra round trip, and a browser with
-cookies disabled will be signed out on every reload.
+cookies disabled will be signed out on every reload. `window.__stacklistToken()` exposes
+the current token so browser tests can drive the API through the app's own session.
+
+### 4.6 Board conflicts are not merged
+
+Dragging a card sends its version as `If-Match`. If someone else moved it first the
+server returns 409 and the board refetches, so the card snaps back to its real column.
+The board does not attempt to merge the two moves.
 
 ---
 

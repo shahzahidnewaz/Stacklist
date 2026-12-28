@@ -109,3 +109,54 @@ export const ALLOWED_TRANSITIONS: Record<IssueStatus, IssueStatus[]> = {
 };
 
 export const STORY_POINTS = [1, 2, 3, 5, 8, 13, 21];
+
+export type SprintStatus = 'PLANNED' | 'ACTIVE' | 'CLOSED';
+
+export interface SprintIssueRef {
+  key: string;
+  title: string;
+  status: IssueStatus;
+  storyPoints: number | null;
+  addedAfterStart: boolean;
+}
+
+export interface Sprint {
+  id: string;
+  projectKey: string;
+  name: string;
+  goal: string;
+  startDate: string;
+  endDate: string;
+  status: SprintStatus;
+  committedPoints: number | null;
+  completedPoints: number | null;
+  scopeAddedPoints: number;
+  issueCount: number;
+  unestimatedCount: number;
+  issues: SprintIssueRef[];
+  startedAt: string | null;
+  closedAt: string | null;
+}
+
+export interface BoardCard {
+  id: string;
+  key: string;
+  status: IssueStatus;
+  title: string;
+  type: IssueType;
+  priority: Priority;
+  storyPoints: number | null;
+  assignee: { id: string; fullName: string } | null;
+  version: number;
+}
+
+export interface BoardColumn {
+  status: IssueStatus;
+  label: string;
+  cards: BoardCard[];
+}
+
+export interface Board {
+  sprint: Sprint | null;
+  columns: BoardColumn[];
+}

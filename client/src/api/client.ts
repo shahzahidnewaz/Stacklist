@@ -35,6 +35,16 @@ export function getAccessToken(): string | null {
   return accessToken;
 }
 
+declare global {
+  interface Window {
+    __stacklistToken?: () => string | null;
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.__stacklistToken = getAccessToken;
+}
+
 export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await send(path, init);
 

@@ -3,6 +3,8 @@ import { LoginPage } from './pages/LoginPage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { ProjectPage } from './pages/ProjectPage';
 import { IssuePage } from './pages/IssuePage';
+import { BoardPage } from './pages/BoardPage';
+import { SprintsPage } from './pages/SprintsPage';
 import { ChangePasswordPage } from './pages/ChangePasswordPage';
 import { RequireAuth } from './auth/RequireAuth';
 
@@ -31,6 +33,22 @@ export function App() {
         element={
           <RequireAuth>
             <ProjectPage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/projects/:key/board"
+        element={
+          <RequireAuth>
+            <BoardPage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/projects/:key/sprints"
+        element={
+          <RequireAuth>
+            <SprintsPage />
           </RequireAuth>
         }
       />

@@ -2,9 +2,9 @@
 
 Agile project and issue management, Jira-style.
 
-**Status: milestone 2 — projects and issues.** The database, authentication, project
-management and the issue lifecycle are complete and verified. Sprints, the board and
-reports are not yet built.
+**Status: milestone 3 — sprints and board.** The database, authentication, projects,
+issue lifecycle, sprint planning and the scrum board are complete and verified.
+Comments, the activity feed and reports are not yet built.
 
 | Area | State |
 | ---- | ----- |
@@ -13,9 +13,11 @@ reports are not yet built.
 | Auth | done, including enforced first-login password reset |
 | Projects and membership | done |
 | Issues: create, edit, workflow, backlog ranking, search | done |
+| Sprints: plan, start, close, scope change, history | done |
+| Board: four columns, drag and drop, filters, 5-second refresh | done |
 | Health and readiness probes | done |
 | Lint, typecheck, CI, Docker, Playwright, k6 | wired |
-| Sprints, board, comments, activity feed, reports | not started |
+| Comments, activity feed, burndown, reports, dashboard | not started |
 
 Read [`docs/DECISIONS.md`](docs/DECISIONS.md) for the design decisions and known
 limitations.
@@ -94,8 +96,8 @@ npm run dev:client    # SPA on http://localhost:5173
 
 ```bash
 npm run test:unit -w server      # 18 unit tests
-npm run test:e2e  -w server      # 86 API tests against real PostgreSQL
-npm run test:e2e                 # 5 Playwright browser tests
+npm run test:e2e  -w server      # 107 API tests against real PostgreSQL
+npm run test:e2e                 # 9 Playwright browser tests
 npm run test:k6                  # needs k6 installed
 ```
 
@@ -117,12 +119,13 @@ server/
   src/common/                   RFC 9457 problem details, DTO transforms
   src/projects/                 project CRUD and membership
   src/issues/                   issue lifecycle, optimistic locking, ranking, search
+  src/sprints/                  sprint planning, lifecycle, board
   src/health/                   /health, /ready
   scripts/postgres.mjs          local PostgreSQL 16 without Docker
 client/
   src/api/                      fetch wrapper, token refresh, typed hooks
   src/auth/                     session context with reload restore, route guard
-  src/pages/                    sign-in, projects, backlog, issue detail
+  src/pages/                    sign-in, projects, backlog, issue detail, board, sprints
 tests/
   playwright/                   smoke tests
   k6/                           performance suite

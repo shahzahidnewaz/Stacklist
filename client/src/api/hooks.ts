@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from './client';
-import type { Issue, Page, Project } from './types';
+import type { Board, Issue, Page, Project, Sprint } from './types';
 
 export function useProjects(includeArchived = false) {
   return useQuery({
@@ -119,4 +119,86 @@ export function useTransitionIssue(key: string) {
       void queryClient.invalidateQueries({ queryKey: ['issues'] });
     },
   });
+}
+
+export function useSprints(projectKey: string | undefined, status?: string) {
+  return useQuery({
+    queryKey: ['sprints', projectKey, status],
+    queryFn: () =>
+      apiRequest<Page<Sprint>>(
+        `/projects/${projectKey}/sprints${status ? `?status=${status}` : ''}`,
+      ),
+    enabled: Boolean(projectKey),
+  });
+}
+
+export function useBoard(projectKey: string | undefined, filters: Record<string, string | undefined>) {
+  const params = new URLSearchParams();
+  for (const [name, value] of Object.entries(filters)) {
+    if (value) params.set(name, value);
+  }
+  const query = params.toString();
+
+  return useQuery({
+    queryKey: ['board', projectKey, filters],
+    queryFn: () => apiRequest<Board>(`/projects/${projectKey}/board${query ? `?${query}` : ''}`),
+    enabled: Boolean(projectKey),
+
+    refetchInterval: 5_000,
+  });
+}
+
+export function useCreateSprint(projectKey: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (body: { name: string; startDate: string; goal?: string }) =>
+      apiRequest<Sprint>(`/projects/${projectKey}/sprints`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['sprints', projectKey] });
+    },
+  });
+}
+
+export function useSprintAction(projectKey: string) {
+  const queryClient = useQueryClient();
+
+  const invalidate = () => {
+    void queryClient.invalidateQueries({ queryKey: ['sprints', projectKey] });
+    void queryClient.invalidateQueries({ queryKey: ['board', projectKey] });
+    void queryClient.invalidateQueries({ queryKey: ['backlog', projectKey] });
+    void queryClient.invalidateQueries({ queryKey: ['issues'] });
+  };
+
+  const addIssue = useMutation({
+    mutationFn: ({ sprintId, issueKey }: { sprintId: string; issueKey: string }) =>
+      apiRequest<Sprint>(`/sprints/${sprintId}/issues`, {
+        method: 'POST',
+        body: JSON.stringify({ issueKey }),
+      }),
+    onSuccess: invalidate,
+  });
+
+  const removeIssue = useMutation({
+    mutationFn: ({ sprintId, issueKey }: { sprintId: string; issueKey: string }) =>
+      apiRequest<Sprint>(`/sprints/${sprintId}/issues/${issueKey}`, { method: 'DELETE' }),
+    onSuccess: invalidate,
+  });
+
+  const start = useMutation({
+    mutationFn: (sprintId: string) =>
+      apiRequest<Sprint>(`/sprints/${sprintId}/start`, { method: 'POST' }),
+    onSuccess: invalidate,
+  });
+
+  const close = useMutation({
+    mutationFn: (sprintId: string) =>
+      apiRequest<Sprint>(`/sprints/${sprintId}/close`, { method: 'POST' }),
+    onSuccess: invalidate,
+  });
+
+  return { addIssue, removeIssue, start, close };
 }

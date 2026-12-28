@@ -31,7 +31,7 @@ export class SprintsService {
     private readonly projects: ProjectsService,
   ) {}
 
-  // --- Plan -----------------------------------------------------------------
+
 
   async list(projectKey: string, actor: AuthenticatedUser, status?: SprintStatus, page = 1, size = 50) {
     const project = await this.projects.requireMembership(projectKey, actor);
@@ -88,7 +88,7 @@ export class SprintsService {
     return this.toResponse(sprint, project.key);
   }
 
-  // --- Content --------------------------------------------------------------
+
 
   async addIssue(sprintId: string, issueKey: string, actor: AuthenticatedUser) {
     const sprint = await this.requireSprint(sprintId, actor);
@@ -187,14 +187,9 @@ export class SprintsService {
     return this.toResponse(updated, updated.project.key);
   }
 
-  // --- Lifecycle ------------------------------------------------------------
 
-  /**
-   * Starting freezes the commitment and claims the one-active-sprint slot. The claim
-   * is a conditional UPDATE guarded by the partial unique index, so when two managers
-   * start different sprints at the same moment exactly one wins and the other gets
-   * 409 — a read-then-write would let both believe they succeeded.
-   */
+
+
   async start(sprintId: string, actor: AuthenticatedUser) {
     const sprint = await this.requireSprint(sprintId, actor);
     this.projects.requireManager(sprint.project.key, actor);
@@ -222,7 +217,7 @@ export class SprintsService {
         });
 
         if (claimed.count === 0) {
-          // Lost the race, or someone else already started it.
+
           throw problems.activeSprintExists();
         }
 
@@ -248,10 +243,7 @@ export class SprintsService {
     return this.toResponse(started, started.project.key);
   }
 
-  /**
-   * Closing freezes the completed figure, keeps Done issues in the sprint for history,
-   * and returns everything else to the top of the backlog keeping its status.
-   */
+
   async close(sprintId: string, actor: AuthenticatedUser) {
     const sprint = await this.requireSprint(sprintId, actor);
     this.projects.requireManager(sprint.project.key, actor);
@@ -273,7 +265,7 @@ export class SprintsService {
       const top = await tx.issue.findFirst({
         where: {
           projectId: sprint.projectId,
-          sprintLinks: { none: { isOpen: true, removedAt: null } },
+          sprintLinks: { none: { removedAt: null } },
         },
         orderBy: { backlogRank: 'asc' },
       });
@@ -290,15 +282,15 @@ export class SprintsService {
         });
       }
 
-      // Unfinished work returns above everything already in the backlog, keeping its
-      // relative order. Spacing is sized so the block cannot collide with existing
-      // ranks, which are spread a fixed gap apart.
+
+
+
       const ordered = [...unfinished].sort((a, b) =>
         a.issue.backlogRank.toNumber() - b.issue.backlogRank.toNumber(),
       );
 
       const lowestInBacklog = await tx.issue.findFirst({
-        where: { projectId: sprint.projectId, sprintLinks: { none: { isOpen: true, removedAt: null } } },
+        where: { projectId: sprint.projectId, sprintLinks: { none: { removedAt: null } } },
         orderBy: { backlogRank: 'asc' },
       });
       const ceiling = top ? top.backlogRank.toNumber() : lowestInBacklog ? lowestInBacklog.backlogRank.toNumber() : 0;
@@ -327,7 +319,7 @@ export class SprintsService {
     return this.toResponse(closed, closed.project.key);
   }
 
-  // --- Board ----------------------------------------------------------------
+
 
   async board(projectKey: string, actor: AuthenticatedUser, query: BoardQueryDto) {
     const project = await this.projects.requireMembership(projectKey, actor);
@@ -361,6 +353,7 @@ export class SprintsService {
         .map((issue) => ({
           id: issue.id.toString(),
           key: `${project.key}-${issue.number}`,
+          status: issue.status,
           title: issue.title,
           type: issue.type,
           priority: issue.priority,
@@ -375,7 +368,7 @@ export class SprintsService {
     return { sprint: this.toResponse(sprint, project.key), columns };
   }
 
-  // --- Helpers --------------------------------------------------------------
+
 
   private async requireSprint(sprintId: string, actor: AuthenticatedUser) {
     const id = this.parseId(sprintId);
@@ -387,8 +380,8 @@ export class SprintsService {
 
     if (!sprint) throw problems.notFound('No sprint with that id.');
 
-    // Membership is checked through the owning project, so a non-member cannot
-    // distinguish "no such sprint" from "not a member".
+
+
     await this.projects.requireMembership(sprint.project.key, actor);
     return sprint;
   }

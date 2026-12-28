@@ -521,7 +521,7 @@ describe('Sprints and board', () => {
       const inProgress = await request(app.getHttpServer())
         .post(`/api/v1/projects/${key}/issues`)
         .set(auth(manager))
-        .send({ type: 'TASK', title: 'Unfinished', storyPoints: 11 })
+        .send({ type: 'TASK', title: 'Unfinished', storyPoints: 13 })
         .expect(201);
       const backlog = await request(app.getHttpServer())
         .post(`/api/v1/projects/${key}/issues`)
@@ -537,13 +537,13 @@ describe('Sprints and board', () => {
           .expect(201);
       }
 
-      await driveToDone(done.body.key, done.body.version);
+      await driveToDone(done.body.key, done.body.version, manager);
 
       const started = await request(app.getHttpServer())
         .post(`/api/v1/sprints/${sprint.body.id}/start`)
         .set(auth(manager))
         .expect(200);
-      expect(started.body.committedPoints).toBe(16);
+      expect(started.body.committedPoints).toBe(18);
 
       const closed = await request(app.getHttpServer())
         .post(`/api/v1/sprints/${sprint.body.id}/close`)
@@ -551,7 +551,7 @@ describe('Sprints and board', () => {
         .expect(200);
 
       expect(closed.body.status).toBe('CLOSED');
-      expect(closed.body.committedPoints).toBe(16);
+      expect(closed.body.committedPoints).toBe(18);
       expect(closed.body.completedPoints).toBe(5);
       expect(closed.body.issueCount).toBe(1);
       expect(closed.body.issues[0].key).toBe(done.body.key);
@@ -642,18 +642,57 @@ describe('Sprints and board', () => {
 
   describe('history', () => {
     it('lists closed sprints with their figures', async () => {
-      const res = await request(app.getHttpServer())
-        .get(`/api/v1/projects/${projectKey}/sprints?status=CLOSED`)
-        .set(auth(member))
+      const key = uniqueKey();
+      createdKeys.push(key);
+
+      await request(app.getHttpServer())
+        .post('/api/v1/projects')
+        .set(auth(manager))
+        .send({ key, name: 'History project', startDate: '2026-11-02', endDate: '2027-01-22' })
+        .expect(201);
+
+      const sprint = await request(app.getHttpServer())
+        .post(`/api/v1/projects/${key}/sprints`)
+        .set(auth(manager))
+        .send({ name: 'Historic sprint', startDate: '2026-11-08', goal: 'Record the figures' })
+        .expect(201);
+
+      const issue = await request(app.getHttpServer())
+        .post(`/api/v1/projects/${key}/issues`)
+        .set(auth(manager))
+        .send({ type: 'STORY', title: 'Historic work', storyPoints: 8 })
+        .expect(201);
+
+      await request(app.getHttpServer())
+        .post(`/api/v1/sprints/${sprint.body.id}/issues`)
+        .set(auth(manager))
+        .send({ issueKey: issue.body.key })
+        .expect(201);
+
+      await driveToDone(issue.body.key, issue.body.version, manager);
+
+      await request(app.getHttpServer())
+        .post(`/api/v1/sprints/${sprint.body.id}/start`)
+        .set(auth(manager))
+        .expect(200);
+      await request(app.getHttpServer())
+        .post(`/api/v1/sprints/${sprint.body.id}/close`)
+        .set(auth(manager))
         .expect(200);
 
-      expect(res.body.items.length).toBeGreaterThan(0);
-      for (const sprint of res.body.items) {
-        expect(sprint.status).toBe('CLOSED');
-        expect(sprint.committedPoints).not.toBeNull();
-        expect(sprint.completedPoints).not.toBeNull();
-        expect(sprint.closedAt).not.toBeNull();
-        expect(Array.isArray(sprint.issues)).toBe(true);
+      const res = await request(app.getHttpServer())
+        .get(`/api/v1/projects/${key}/sprints?status=CLOSED`)
+        .set(auth(manager))
+        .expect(200);
+
+      expect(res.body.items.length).toBe(1);
+      for (const closed of res.body.items) {
+        expect(closed.status).toBe('CLOSED');
+        expect(closed.committedPoints).toBe(8);
+        expect(closed.completedPoints).toBe(8);
+        expect(closed.closedAt).not.toBeNull();
+        expect(closed.goal).toBe('Record the figures');
+        expect(closed.issues.map((i: { key: string }) => i.key)).toContain(issue.body.key);
       }
     });
   });

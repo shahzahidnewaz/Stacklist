@@ -161,7 +161,7 @@ export class IssuesService {
 
     const where: Prisma.IssueWhereInput = {
       projectId: project.id,
-      sprintLinks: { none: { isOpen: true, removedAt: null } },
+      sprintLinks: { none: { removedAt: null } },
     };
 
     const [rows, total] = await this.prisma.$transaction([
