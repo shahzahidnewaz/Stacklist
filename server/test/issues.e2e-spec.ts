@@ -1,7 +1,9 @@
 import type { INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
 import request from 'supertest';
+import { PasswordService } from '../src/auth/password.service';
 import { createTestApp, resetLoginRateLimit } from './setup-app';
 
 describe('Issues', () => {
@@ -30,8 +32,6 @@ describe('Issues', () => {
     const email = `iss-test-${Date.now()}-${Math.floor(Math.random() * 1e6)}@stacklist.local`;
     createdEmails.push(email);
 
-    const { PasswordService } = await import('../src/auth/password.service');
-    const { ConfigService } = await import('@nestjs/config');
     const passwords = new PasswordService(new ConfigService(process.env));
 
     const user = await owner.user.create({
