@@ -40,6 +40,10 @@ services:
       COOKIE_SECURE: "false"
     ports:
       - "3000:3000"
+    # Applies migrations before the API starts, so a fresh volume is never left empty.
+    command: >
+      sh -c "npx --yes prisma@5.22.0 migrate deploy --schema server/prisma/schema.prisma
+      && node server/dist/main.js"
 
   web:
     build:

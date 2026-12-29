@@ -24,6 +24,9 @@ export class HealthController {
   async ready(@Res({ passthrough: true }) res: Response) {
     try {
       await this.prisma.$queryRaw`SELECT 1`;
+      // Connectivity alone is not readiness: a database with no schema accepts
+      // connections but cannot serve a single request.
+      await this.prisma.$queryRaw`SELECT 1 FROM issues LIMIT 1`;
       return { status: 'ok', database: 'up' };
     } catch {
       res.status(HttpStatus.SERVICE_UNAVAILABLE);
