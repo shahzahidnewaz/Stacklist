@@ -40,14 +40,11 @@ describe('LoginRateLimitService', () => {
 
   it('slides rather than resetting on a boundary', () => {
     const now = 1_000_000;
-    // Nine requests, then one more halfway through the window.
     for (let i = 0; i < 9; i += 1) service.consume('1.2.3.4', now);
     expect(service.consume('1.2.3.4', now + WINDOW / 2).allowed).toBe(true);
 
-    // The tenth is refused because the first nine are still inside the window.
     expect(service.consume('1.2.3.4', now + WINDOW / 2).allowed).toBe(false);
 
-    // Once the earliest requests age out, capacity returns.
     expect(service.consume('1.2.3.4', now + WINDOW + 1).allowed).toBe(true);
   });
 

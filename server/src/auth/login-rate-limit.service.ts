@@ -22,11 +22,6 @@ export class LoginRateLimitService {
     return (Number.isFinite(value) && value > 0 ? value : 60) * 1000;
   }
 
-  /**
-   * Sliding window rather than a fixed one, so a burst cannot straddle a boundary and
-   * briefly allow twice the limit. Only timestamps inside the window are kept, which
-   * bounds memory per address to the limit itself.
-   */
   consume(ip: string, now = Date.now()): Result {
     const limit = this.maxRequests;
     const window = this.windowMs;

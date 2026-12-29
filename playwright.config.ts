@@ -21,10 +21,21 @@ export default defineConfig({
     { name: 'webkit', use: { ...devices['Desktop Safari'] } },
   ],
 
-  webServer: {
-    command: 'npm run dev:client',
-    url: 'http://localhost:5173',
-    reuseExistingServer: !process.env.CI,
-    timeout: 120_000,
-  },
+  webServer: [
+    {
+      command: 'npm run dev:client',
+      url: 'http://localhost:5173',
+      reuseExistingServer: !process.env.CI,
+      timeout: 120_000,
+    },
+    {
+      // The suite signs in far more than the 10-per-minute production limit allows,
+      // so the API under test runs with a raised per-IP limit.
+      command: 'npm run start -w server',
+      url: 'http://localhost:3000/api/v1/health',
+      reuseExistingServer: !process.env.CI,
+      timeout: 120_000,
+      env: { LOGIN_IP_MAX_REQUESTS: '1000' },
+    },
+  ],
 });

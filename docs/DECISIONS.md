@@ -173,25 +173,61 @@ sprint) drift.
 
 ## 4. Known limitations
 
-### 4.1 Login lockout is in-process
+### 4.1 Login throttling is in-process
 
-Account lockout is implemented in `LoginLockoutService` with an in-memory `Map`. This is
-correct for a single API instance, but **will not hold if the API is scaled
-horizontally** — each instance would keep its own counter. Moving it to Redis or a
+Two limits protect the login endpoint, both in memory:
+
+- `LoginLockoutService` locks an account after 5 failed attempts in 15 minutes.
+- `LoginRateLimitService` allows 10 login requests per minute per IP address, using a
+  sliding window so a burst cannot straddle a boundary and briefly allow twice the
+  limit. Both run alongside the account lockout, so one address cannot enumerate
+  accounts even when each individual account stays under its own threshold.
+
+This is correct for a single API instance, but **will not hold if the API is scaled
+horizontally** — each instance would keep its own counters. Moving them to Redis or a
 database table is required before adding a second instance.
 
-### 4.2 The login endpoint has no per-IP rate limit
+The per-IP limit reads `req.ip`, which honours `X-Forwarded-For` only because
+`trust proxy` is set to 1. Behind a load balancer that is correct; exposed directly to
+the internet it would let a caller spoof their address, so the proxy must be trusted or
+the limit bypassed.
 
-The intended limit is 10 requests per minute per IP, in addition to the per-account
-lockout. Only the per-account lockout is implemented. It is not blocked on any design
-decision — it needs rate-limiting middleware, which has not been built yet.
-
-### 4.3 The k6 suite is not enforced in CI
+### 4.2 The k6 suite is not enforced in CI
 
 `tests/k6/issues.js` runs against a live server and asserts the latency targets for the
 issue-list and search endpoints, alongside the profile endpoint. The CI performance job
 only runs on the nightly schedule and only when `K6_TARGET_URL` is set, so a pull
 request can regress latency without failing the build.
+
+### 4.3 The latency targets are not met at 100 virtual users
+
+Measured on a 12-core developer machine against a local PostgreSQL 16, 100 virtual
+users, production log level:
+
+| Endpoint | Target p95 | Measured p95 |
+| -------- | ---------- | ------------ |
+| Issue list | 500 ms | 1.80 s |
+| Search | 300 ms | 1.86 s |
+| Error rate | under 1% | 0% |
+
+The failure rate is zero, so the endpoints are correct; only latency misses.
+
+Diagnosis:
+
+- A single unloaded request takes 7 to 16 ms, and the raw SQL takes 1.5 ms for the
+  search and 0.2 ms for the ordered list. The database is not the bottleneck: under
+  full load it holds 22 connections with one active and no wait events.
+- Latency scales linearly with concurrency, which points at Node CPU saturation.
+- One request issues 7 queries. Prisma loads `project`, `assignee`, `reporter`,
+  `bugDetails` and `sprintLinks` as separate statements, on top of the count and the
+  membership check. `relationLoadStrategy: 'join'` would collapse these but needs a
+  Prisma preview feature that is not enabled.
+- Running with the default development log level is far slower: p95 reaches 1.1 s at
+  100 virtual users versus 649 ms at production settings, because a JSON log line is
+  serialised per request. Any real measurement must set `NODE_ENV=production`.
+
+The targets may still be met by a deployed environment with more headroom, but that is
+unverified. Collapsing the queries per request is the clearest next step.
 
 ### 4.4 Optimistic locking conflicts are not re-applied automatically
 
