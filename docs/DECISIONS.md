@@ -234,33 +234,27 @@ Unloaded, the endpoints now measure: search 17 ms, board 26 ms, burndown 30 ms,
 dashboard 129 ms. Under 100 virtual users the targets were still missed before these
 fixes; see the k6 run recorded in the repository history for the measured figures.
 
-### 4.4 Optimistic locking conflicts are not re-applied automatically
-
-A `409 VERSION_CONFLICT` returns the current issue and the fields that differ, and the
-issue detail screen tells the user to reload and re-apply. It does not merge
-non-overlapping edits, which would need per-field comparison on the client.
-
-### 4.5 The client keeps the access token in memory only
+### 4.4 The client keeps the access token in memory only
 
 Session state is restored on reload by calling `/auth/refresh`, which reads the HttpOnly
 cookie. A full page reload therefore costs one extra round trip, and a browser with
 cookies disabled will be signed out on every reload. `window.__stacklistToken()` exposes
 the current token so browser tests can drive the API through the app's own session.
 
-### 4.6 A version conflict is re-applied, not merged
+### 4.5 A version conflict is re-applied, not merged
 
 A 409 returns the current issue and the fields that differ. The issue screen and the
 board both offer a one-click re-apply that retries the change against the new version.
 They do not merge the two edits: if someone else changed the same field, re-applying
 overwrites their value, which is the deliberate choice of whoever clicks.
 
-### 4.7 Reopened work counts against the completion figure
+### 4.6 Reopened work counts against the completion figure
 
 A closed sprint freezes its completed points at close. Reopening an issue afterwards
 raises the burndown, but the frozen `completed_points` on a closed sprint does not
 change, because the report is a record of the review rather than a live view.
 
-### 4.8 Dashboard workload ignores the member filter
+### 4.7 Dashboard workload ignores the member filter
 
 The workload table lists every member of the selected projects so a manager can compare
 them. Applying the member filter to it would defeat its purpose, so only the project,

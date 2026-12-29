@@ -1,38 +1,119 @@
+import {
+  DndContext,
+  DragOverlay,
+  KeyboardSensor,
+  PointerSensor,
+  useDraggable,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragStartEvent,
+} from '@dnd-kit/core';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ApiError } from '../api/client';
 import { useBoard } from '../api/hooks';
-import { TYPE_LABELS, type BoardCard, type BoardColumn, type IssueStatus } from '../api/types';
+import {
+  ALLOWED_TRANSITIONS,
+  STATUS_LABELS,
+  TYPE_LABELS,
+  type BoardCard,
+  type BoardColumn,
+  type IssueStatus,
+} from '../api/types';
 
-function Card({ card, onDrop }: { card: BoardCard; onDrop: (card: BoardCard, to: IssueStatus) => void }) {
-  const [dragging, setDragging] = useState(false);
+function Card({
+  card,
+  onMove,
+  disabled,
+}: {
+  card: BoardCard;
+  onMove: (card: BoardCard, to: IssueStatus) => void;
+  disabled: boolean;
+}) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    setActivatorNodeRef,
+    isDragging,
+  } = useDraggable({ id: card.key, data: { card } });
+
+  const destinations = ALLOWED_TRANSITIONS[card.status];
 
   return (
     <li
-      className={`card${dragging ? ' dragging' : ''}`}
-      draggable
-      onDragStart={(event) => {
-        setDragging(true);
-        event.dataTransfer.setData('text/plain', card.key);
-        event.dataTransfer.effectAllowed = 'move';
-      }}
-      onDragEnd={() => setDragging(false)}
+      ref={setNodeRef}
+      className={`card${isDragging ? ' dragging' : ''}`}
       data-key={card.key}
+      aria-label={`${card.key} ${card.title}, ${STATUS_LABELS[card.status]}`}
+      {...listeners}
     >
       <div className="card-head">
         <Link to={`/issues/${card.key}`} className="key">{card.key}</Link>
         <span className="points">{card.storyPoints ?? '—'}</span>
       </div>
       <p className="card-title">{card.title}</p>
+
       <div className="card-foot">
         <span className="tag">{TYPE_LABELS[card.type]}</span>
         <span className="tag">{card.priority}</span>
         <span className="assignee">{card.assignee?.fullName ?? 'Unassigned'}</span>
       </div>
-      <button type="button" className="sr-only" onClick={() => onDrop(card, 'IN_PROGRESS')}>
-        Move {card.key}
+
+      <button type="button" className="drag-handle" ref={setActivatorNodeRef} {...attributes}>
+        Drag {card.key}
       </button>
+
+      <div className="card-move" role="group" aria-label={`Move ${card.key}`}>
+        {destinations.map((to) => (
+          <button
+            key={to}
+            type="button"
+            className="move-button"
+            disabled={disabled}
+            onClick={() => onMove(card, to)}
+          >
+            <span aria-hidden="true">→</span> {STATUS_LABELS[to]}
+            <span className="sr-only"> Move {card.key} to {STATUS_LABELS[to]}</span>
+          </button>
+        ))}
+      </div>
     </li>
+  );
+}
+
+function Column({
+  column,
+  onMove,
+  disabled,
+}: {
+  column: BoardColumn;
+  onMove: (card: BoardCard, to: IssueStatus) => void;
+  disabled: boolean;
+}) {
+  const { setNodeRef, isOver } = useDroppable({
+    id: column.status,
+    data: { status: column.status },
+  });
+
+  return (
+    <section
+      ref={setNodeRef}
+      className={`column${isOver ? ' over' : ''}`}
+      aria-label={column.label}
+    >
+      <h2>
+        {column.label} <span className="count">{column.cards.length}</span>
+      </h2>
+      <ul>
+        {column.cards.map((card) => (
+          <Card key={card.key} card={card} onMove={onMove} disabled={disabled} />
+        ))}
+      </ul>
+      {column.cards.length === 0 && <p className="empty-column">No cards</p>}
+    </section>
   );
 }
 
@@ -41,8 +122,14 @@ export function BoardPage() {
   const [assignee, setAssignee] = useState('');
   const [type, setType] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [over, setOver] = useState<string | null>(null);
+  const [active, setActive] = useState<BoardCard | null>(null);
   const [reapply, setReapply] = useState<{ key: string; to: IssueStatus; version: number } | null>(null);
+  const [pending, setPending] = useState(false);
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor),
+  );
 
   const filters: Record<string, string | undefined> = {};
   if (assignee) filters.assignee = assignee;
@@ -75,13 +162,24 @@ export function BoardPage() {
   }
 
   const sprint = board.data.sprint;
+  const columns = board.data.columns;
+
+  async function fetchTransition(cardKey: string, to: IssueStatus, version: number) {
+    const { apiRequest } = await import('../api/client');
+    return apiRequest(`/issues/${cardKey}/transitions`, {
+      method: 'POST',
+      headers: { 'If-Match': `"${version}"` },
+      body: JSON.stringify({ to }),
+    });
+  }
 
   async function move(card: BoardCard, to: IssueStatus) {
     if (card.status === to) return;
     setError(null);
+    setPending(true);
 
     try {
-      await fetchTransition(card, to, card.version);
+      await fetchTransition(card.key, to, card.version);
       setReapply(null);
     } catch (caught) {
       if (caught instanceof ApiError && caught.problem.code === 'VERSION_CONFLICT') {
@@ -95,6 +193,8 @@ export function BoardPage() {
             : 'The card could not be moved.',
         );
       }
+    } finally {
+      setPending(false);
       void board.refetch();
     }
   }
@@ -102,22 +202,27 @@ export function BoardPage() {
   async function reapplyMove() {
     if (!reapply) return;
     setError(null);
+    setPending(true);
     try {
-      await fetchTransition({ key: reapply.key } as BoardCard, reapply.to, reapply.version);
+      await fetchTransition(reapply.key, reapply.to, reapply.version);
       setReapply(null);
     } catch (caught) {
       setError(caught instanceof ApiError ? (caught.problem.detail ?? caught.problem.title) : 'Re-applying failed.');
+    } finally {
+      setPending(false);
       void board.refetch();
     }
   }
 
-  async function fetchTransition(card: BoardCard, to: IssueStatus, version: number) {
-    const { apiRequest } = await import('../api/client');
-    return apiRequest(`/issues/${card.key}/transitions`, {
-      method: 'POST',
-      headers: { 'If-Match': `"${version}"` },
-      body: JSON.stringify({ to }),
-    });
+  function handleDragStart(event: DragStartEvent) {
+    setActive((event.active.data.current as { card: BoardCard } | undefined)?.card ?? null);
+  }
+
+  function handleDragEnd(event: DragEndEvent) {
+    setActive(null);
+    const card = event.active.data.current as { card: BoardCard } | undefined;
+    const to = event.over?.data.current as { status: IssueStatus } | undefined;
+    if (card && to) void move(card.card, to.status);
   }
 
   return (
@@ -162,40 +267,25 @@ export function BoardPage() {
         </div>
       )}
 
-      <div className="columns">
-        {board.data.columns.map((column: BoardColumn) => (
-          <section
-            key={column.status}
-            className={`column${over === column.status ? ' over' : ''}`}
-            aria-label={column.label}
-            onDragOver={(event) => {
-              event.preventDefault();
-              event.dataTransfer.dropEffect = 'move';
-              setOver(column.status);
-            }}
-            onDragLeave={() => setOver(null)}
-            onDrop={(event) => {
-              event.preventDefault();
-              setOver(null);
-              const droppedKey = event.dataTransfer.getData('text/plain');
-              const card = board.data?.columns
-                .flatMap((c: BoardColumn) => c.cards)
-                .find((c: BoardCard) => c.key === droppedKey);
-              if (card) void move(card, column.status);
-            }}
-          >
-            <h2>
-              {column.label} <span className="count">{column.cards.length}</span>
-            </h2>
-            <ul>
-              {column.cards.map((card: BoardCard) => (
-                <Card key={card.key} card={card} onDrop={move} />
-              ))}
-            </ul>
-            {column.cards.length === 0 && <p className="empty-column">No cards</p>}
-          </section>
-        ))}
-      </div>
+      <DndContext sensors={sensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
+        <div className="columns">
+          {columns.map((column) => (
+            <Column key={column.status} column={column} onMove={move} disabled={pending} />
+          ))}
+        </div>
+
+        <DragOverlay>
+          {active && (
+            <div className="card overlay" data-key={active.key}>
+              <div className="card-head">
+                <span className="key">{active.key}</span>
+                <span className="points">{active.storyPoints ?? '—'}</span>
+              </div>
+              <p className="card-title">{active.title}</p>
+            </div>
+          )}
+        </DragOverlay>
+      </DndContext>
     </main>
   );
 }

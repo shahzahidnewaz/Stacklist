@@ -261,6 +261,31 @@ table.backlog tbody tr:hover {
   background: #f0f4fa;
 }
 
+table.backlog tbody tr.dragging {
+  opacity: 0.4;
+}
+
+table.backlog tbody tr.over {
+  background: #e3ecf8;
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+div.rank-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+div.rank-actions button.drag-handle {
+  width: auto;
+  margin-top: 0;
+  white-space: nowrap;
+}
+
+div.rank-actions button.move-button {
+  padding: 0.15rem 0.5rem;
+}
+
 section.issue-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
@@ -664,58 +689,10 @@ ul.tally li:last-child {
   background: var(--accent);
 }
 
-svg.burndown-chart {
+div.burndown-chart {
   width: 100%;
-  max-width: 42rem;
-  height: auto;
-}
-
-svg.burndown-chart .axis {
-  stroke: var(--border);
-  stroke-width: 1;
-}
-
-svg.burndown-chart .ideal {
-  stroke: var(--muted);
-  stroke-width: 1.5;
-  stroke-dasharray: 4 4;
-}
-
-svg.burndown-chart .remaining {
-  stroke: var(--accent);
-  stroke-width: 2.5;
-}
-
-svg.burndown-chart .dot {
-  fill: var(--accent);
-}
-
-svg.burndown-chart .axis-label {
-  fill: var(--muted);
-  font-size: 10px;
-}
-
-p.legend {
-  display: flex;
-  gap: 1rem;
-  font-size: 0.85rem;
-  color: var(--muted);
-}
-
-.legend-item {
-  display: inline-block;
-  width: 1.2rem;
-  height: 0.2rem;
-  margin-right: 0.35rem;
-  vertical-align: middle;
-}
-
-.ideal-swatch {
-  background: var(--muted);
-}
-
-.remaining-swatch {
-  background: var(--accent);
+  max-width: 46rem;
+  height: 260px;
 }
 
 section.comments,
@@ -850,4 +827,47 @@ main.members header {
 
 .header-actions button {
   margin-top: 0;
+}
+
+button.drag-handle {
+  margin-top: 0.4rem;
+  padding: 0.15rem 0.4rem;
+  font-size: 0.7rem;
+  background: transparent;
+  color: var(--muted);
+  border: 1px dashed var(--border);
+  cursor: grab;
+  width: 100%;
+}
+
+button.drag-handle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+div.card-move {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-top: 0.4rem;
+}
+
+button.move-button {
+  margin-top: 0;
+  padding: 0.15rem 0.45rem;
+  font-size: 0.7rem;
+  background: transparent;
+  color: var(--accent);
+  border: 1px solid var(--border);
+}
+
+button.move-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.card.overlay {
+  opacity: 0.9;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  cursor: grabbing;
 }

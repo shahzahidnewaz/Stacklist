@@ -1,4 +1,14 @@
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import {
+  CartesianGrid,
+  Legend,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import { useBurndown, useSprintReport } from '../api/hooks';
 
 export function SprintReportPage() {
@@ -20,16 +30,13 @@ export function SprintReportPage() {
   const data = report.data;
   const chart = burndown.data;
 
-  const width = 640;
-  const height = 220;
-  const padding = 32;
-  const maxPoints = Math.max(chart?.sprint.committedPoints ?? 0, 1);
-  const plotW = width - padding * 2;
-  const plotH = height - padding * 2;
-
-  const xFor = (day: number) =>
-    padding + (chart && chart.totalDays > 1 ? (day / (chart.totalDays - 1)) * plotW : 0);
-  const yFor = (points: number) => padding + plotH - (points / maxPoints) * plotH;
+  const series =
+    chart?.series.map((point, index) => ({
+      day: `Day ${point.day}`,
+      date: point.date,
+      remaining: point.remainingPoints,
+      ideal: Math.round((chart.ideal[index]?.remainingPoints ?? 0) * 100) / 100,
+    })) ?? [];
 
   return (
     <main className="sprint-report">
@@ -54,44 +61,48 @@ export function SprintReportPage() {
       <section className="widget">
         <h2>Burndown</h2>
         {!chart && <p className="empty-column">Loading chart…</p>}
+
         {chart && (
-          <svg
-            viewBox={`0 0 ${width} ${height}`}
-            role="img"
-            aria-label={`Burndown for ${chart.sprint.name}`}
-            className="burndown-chart"
-          >
-            <line x1={padding} y1={padding + plotH} x2={padding + plotW} y2={padding + plotH} className="axis" />
-            <line x1={padding} y1={padding} x2={padding} y2={padding + plotH} className="axis" />
-
-            <polyline
-              className="ideal"
-              fill="none"
-              points={chart.ideal.map((p) => `${xFor(p.day)},${yFor(p.remainingPoints)}`).join(' ')}
-            />
-            <polyline
-              className="remaining"
-              fill="none"
-              points={chart.series.map((p) => `${xFor(p.day)},${yFor(p.remainingPoints)}`).join(' ')}
-            />
-
-            {chart.series.map((p) => (
-              <circle key={p.day} cx={xFor(p.day)} cy={yFor(p.remainingPoints)} r="2.5" className="dot">
-                <title>{`Day ${p.day}: ${p.remainingPoints} remaining`}</title>
-              </circle>
-            ))}
-
-            <text x={padding} y={padding - 8} className="axis-label">{maxPoints}</text>
-            <text x={padding} y={padding + plotH + 16} className="axis-label">0</text>
-            <text x={padding + plotW} y={padding + plotH + 16} className="axis-label" textAnchor="end">
-              day {chart.totalDays - 1}
-            </text>
-          </svg>
+          <div className="burndown-chart" role="img" aria-label={`Burndown for ${chart.sprint.name}`}>
+            <ResponsiveContainer width="100%" height={260}>
+              <LineChart data={series} margin={{ top: 8, right: 16, bottom: 8, left: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                <XAxis dataKey="day" tick={{ fontSize: 12, fill: 'var(--muted)' }} />
+                <YAxis tick={{ fontSize: 12, fill: 'var(--muted)' }} allowDecimals={false} />
+                <Tooltip
+                  formatter={(value: number, name: string) => [`${value} points`, name]}
+                  labelFormatter={(label: string, payload) =>
+                    payload?.[0]?.payload?.date ? `${label} (${payload[0].payload.date})` : label
+                  }
+                />
+                <Legend />
+                <Line
+                  type="monotone"
+                  dataKey="ideal"
+                  name="Ideal"
+                  stroke="var(--muted)"
+                  strokeDasharray="4 4"
+                  dot={false}
+                  strokeWidth={1.5}
+                  isAnimationActive={false}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="remaining"
+                  name="Remaining"
+                  stroke="var(--accent)"
+                  strokeWidth={2.5}
+                  dot={{ r: 2.5 }}
+                  isAnimationActive={false}
+                />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
         )}
+
         {chart && (
-          <p className="legend">
-            <span className="legend-item ideal-swatch" /> Ideal
-            <span className="legend-item remaining-swatch" /> Remaining
+          <p className="meta">
+            {chart.totalDays} days · {chart.sprint.committedPoints} points planned at start.
           </p>
         )}
       </section>

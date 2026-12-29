@@ -102,8 +102,16 @@ export function board(data) {
   check(response, { 'board returned': (r) => r.status === 200 });
 }
 
+const NEXT_STATUS = {
+  TO_DO: 'IN_PROGRESS',
+  IN_PROGRESS: 'TO_DO',
+};
+
 export function transition(data) {
-  const list = http.get(`${BASE_URL}/issues?project=${PROJECT}&size=50&status=TO_DO`, {
+  const statuses = Object.keys(NEXT_STATUS);
+  const status = statuses[Math.floor(Math.random() * statuses.length)];
+
+  const list = http.get(`${BASE_URL}/issues?project=${PROJECT}&size=50&status=${status}`, {
     headers: headersFor(data),
     tags: { endpoint: 'list' },
   });
@@ -117,7 +125,7 @@ export function transition(data) {
 
   const response = http.post(
     `${BASE_URL}/issues/${issue.key}/transitions`,
-    JSON.stringify({ to: 'IN_PROGRESS' }),
+    JSON.stringify({ to: NEXT_STATUS[status] }),
     {
       headers: { ...headersFor(data), 'If-Match': `"${issue.version}"` },
       tags: { endpoint: 'transition' },

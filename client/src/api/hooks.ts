@@ -134,6 +134,22 @@ export function useTransitionIssue(key: string) {
   });
 }
 
+export function useRankIssue(projectKey: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (body: { issueKey: string; beforeKey?: string; afterKey?: string }) =>
+      apiRequest<Issue>(`/projects/${projectKey}/backlog/rank`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['backlog', projectKey] });
+      void queryClient.invalidateQueries({ queryKey: ['issues'] });
+    },
+  });
+}
+
 export function useSprints(projectKey: string | undefined, status?: string) {
   return useQuery({
     queryKey: ['sprints', projectKey, status],
