@@ -10,18 +10,7 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from '@dnd-kit/core';
-import {
-  Alert,
-  Box,
-  Button,
-  Chip,
-  FormControl,
-  InputLabel,
-  Paper,
-  Select,
-  Stack,
-  Typography,
-} from '@mui/material';
+import { GripVertical } from 'lucide-react';
 import { useState } from 'react';
 import { Link as RouterLink, useParams } from 'react-router-dom';
 import { ApiError } from '../api/client';
@@ -35,8 +24,17 @@ import {
   type IssueStatus,
 } from '../api/types';
 import { IssueTypeIcon, PriorityIcon } from '../components/IssueBadges';
+import { Alert, AlertDescription } from '../components/ui/alert';
+import { Badge } from '../components/ui/badge';
+import { Button } from '../components/ui/button';
+import { Card } from '../components/ui/card';
+import { Label } from '../components/ui/label';
+import { Skeleton } from '../components/ui/skeleton';
 
-function Card({
+const SELECT_CLASS =
+  'h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30';
+
+function BoardCardItem({
   card,
   onMove,
   disabled,
@@ -53,83 +51,57 @@ function Card({
   const destinations = ALLOWED_TRANSITIONS[card.status];
 
   return (
-    <Box
-      component="li"
+    <li
       ref={setNodeRef}
-      className={`card${isDragging ? ' dragging' : ''}`}
+      className={`card list-none rounded-lg border border-border bg-card p-2.5 shadow-xs transition-shadow hover:shadow-md ${
+        isDragging ? 'dragging' : ''
+      }`}
       data-key={card.key}
       aria-label={`${card.key} ${card.title}, ${STATUS_LABELS[card.status]}`}
       {...listeners}
-      sx={{
-        bgcolor: 'background.paper',
-        border: '1px solid',
-        borderColor: 'divider',
-        borderRadius: 1,
-        cursor: 'grab',
-        listStyle: 'none',
-        opacity: isDragging ? 0.4 : 1,
-        p: 1.25,
-        transition: 'box-shadow 0.1s ease-in-out',
-        '&:hover': { boxShadow: 3 },
-      }}
     >
-      <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 0.75 }}>
-        <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <span className="flex items-center gap-1.5">
           <IssueTypeIcon type={card.type} />
-          <Typography
-            component={RouterLink}
+          <RouterLink
             to={`/issues/${card.key}`}
-            variant="overline"
-            sx={{ color: 'text.secondary', fontWeight: 700, lineHeight: 1.2 }}
+            className="text-xs font-bold tracking-wide text-muted-foreground uppercase hover:underline"
           >
             {card.key}
-          </Typography>
-        </Stack>
-        <Typography variant="caption" color="text.secondary">
-          {card.storyPoints ?? '—'}
-        </Typography>
-      </Stack>
+          </RouterLink>
+        </span>
+        <span className="text-xs text-muted-foreground">{card.storyPoints ?? '—'}</span>
+      </div>
 
-      <Typography variant="body2" sx={{ mb: 1 }}>
-        {card.title}
-      </Typography>
+      <p className="mb-2 text-sm leading-snug">{card.title}</p>
 
-      <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
+      <div className="flex items-center gap-1.5">
         <PriorityIcon priority={card.priority} />
-        <Typography variant="caption" color="text.secondary" sx={{ ml: 'auto !important' }}>
+        <span className="ml-auto text-xs text-muted-foreground">
           {card.assignee?.fullName ?? 'Unassigned'}
-        </Typography>
-      </Stack>
+        </span>
+      </div>
 
       <Button
-        size="small"
-        variant="text"
+        variant="ghost"
+        size="icon-sm"
         ref={setActivatorNodeRef}
         {...attributes}
-        sx={{ color: 'text.secondary', fontSize: '0.6875rem', mt: 0.75, p: 0.25 }}
+        className="mt-1.5 cursor-grab text-muted-foreground"
       >
-        Drag {card.key}
+        <GripVertical />
+        <span className="sr-only">Drag {card.key}</span>
       </Button>
 
-      <Box role="group" aria-label={`Move ${card.key}`} sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mt: 0.75 }}>
+      <div role="group" aria-label={`Move ${card.key}`} className="mt-1.5 flex flex-wrap gap-1">
         {destinations.map((to) => (
-          <Button
-            key={to}
-            size="small"
-            variant="outlined"
-            disabled={disabled}
-            onClick={() => onMove(card, to)}
-            sx={{ fontSize: '0.6875rem', py: 0.25, px: 0.75, minWidth: 0 }}
-          >
-            <Box component="span" aria-hidden="true" sx={{ mr: 0.5 }}>→</Box>
-            {STATUS_LABELS[to]}
-            <Box component="span" sx={{ border: 0, clip: 'rect(0 0 0 0)', height: 1, m: -1, overflow: 'hidden', p: 0, position: 'absolute', width: 1 }}>
-              Move {card.key} to {STATUS_LABELS[to]}
-            </Box>
+          <Button key={to} variant="outline" size="xs" disabled={disabled} onClick={() => onMove(card, to)}>
+            <span aria-hidden="true">→</span> {STATUS_LABELS[to]}
+            <span className="sr-only">Move {card.key} to {STATUS_LABELS[to]}</span>
           </Button>
         ))}
-      </Box>
-    </Box>
+      </div>
+    </li>
   );
 }
 
@@ -148,39 +120,32 @@ function Column({
   });
 
   return (
-    <Box
-      component="section"
+    <section
       ref={setNodeRef}
       aria-label={column.label}
-      sx={{
-        bgcolor: isOver ? 'primary.light' : '#f1f2f4',
-        border: '1px solid',
-        borderColor: isOver ? 'primary.main' : 'transparent',
-        borderRadius: 2,
-        minHeight: 224,
-        p: 1,
-        transition: 'background 0.1s ease-in-out',
-      }}
+      className={`min-h-56 rounded-lg border p-2 transition-colors ${
+        isOver ? 'border-primary bg-accent' : 'border-transparent bg-muted'
+      }`}
     >
-      <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 1, px: 0.75 }}>
-        <Typography variant="subtitle2" color="text.secondary" sx={{ textTransform: 'uppercase' }}>
+      <div className="mb-2 flex items-center justify-between px-1">
+        <h2 className="text-xs font-bold tracking-wider text-muted-foreground uppercase">
           {column.label}
-        </Typography>
-        <Chip label={column.cards.length} size="small" sx={{ height: 18, minWidth: 24 }} />
-      </Stack>
+        </h2>
+        <Badge variant="secondary" className="rounded-full">
+          {column.cards.length}
+        </Badge>
+      </div>
 
-      <Box component="ul" sx={{ display: 'flex', flexDirection: 'column', gap: 1, listStyle: 'none', m: 0, p: 0 }}>
+      <ul className="m-0 flex list-none flex-col gap-2 p-0">
         {column.cards.map((card) => (
-          <Card key={card.key} card={card} onMove={onMove} disabled={disabled} />
+          <BoardCardItem key={card.key} card={card} onMove={onMove} disabled={disabled} />
         ))}
-      </Box>
+      </ul>
 
       {column.cards.length === 0 && (
-        <Typography variant="body2" color="text.secondary" sx={{ p: 0.75 }}>
-          No cards
-        </Typography>
+        <p className="px-1 py-2 text-sm text-muted-foreground">No cards</p>
       )}
-    </Box>
+    </section>
   );
 }
 
@@ -206,28 +171,36 @@ export function BoardPage() {
 
   if (board.isLoading) {
     return (
-      <Box component="main" sx={{ p: 3 }}>
-        <Typography color="text.secondary">Loading board…</Typography>
-      </Box>
+      <main className="p-6">
+        <Skeleton className="mb-4 h-9 w-64" />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Skeleton className="h-64" />
+          <Skeleton className="h-64" />
+          <Skeleton className="h-64" />
+          <Skeleton className="h-64" />
+        </div>
+      </main>
     );
   }
 
   if (board.error || !board.data) {
     return (
-      <Box component="main" sx={{ p: 3 }}>
-        <Alert severity="error">No project with the key {key}.</Alert>
-      </Box>
+      <main className="p-6">
+        <Alert variant="destructive">
+          <AlertDescription>No project with the key {key}.</AlertDescription>
+        </Alert>
+      </main>
     );
   }
 
   if (!board.data.sprint) {
     return (
-      <Box component="main" sx={{ p: 3 }}>
-        <Typography variant="h1" sx={{ mb: 2 }}>Board</Typography>
-        <Alert severity="info">
-          No active sprint. Plan a sprint to see the board.
+      <main className="p-6">
+        <h1 className="mb-3 text-2xl font-semibold">Board</h1>
+        <Alert>
+          <AlertDescription>No active sprint. Plan a sprint to see the board.</AlertDescription>
         </Alert>
-      </Box>
+      </main>
     );
   }
 
@@ -296,41 +269,35 @@ export function BoardPage() {
   }
 
   return (
-    <Box component="main" sx={{ p: 3 }}>
-      <Stack
-        direction={{ xs: 'column', md: 'row' }}
-        spacing={2}
-        sx={{ alignItems: { md: 'flex-start' }, justifyContent: 'space-between', mb: 3 }}
-      >
-        <Box>
-          <Typography variant="h1">{sprint.name}</Typography>
-          <Typography variant="body2" color="text.secondary">
+    <main className="p-6">
+      <div className="mb-6 flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+        <div>
+          <h1 className="text-2xl font-semibold">{sprint.name}</h1>
+          <p className="text-sm text-muted-foreground">
             {sprint.startDate} to {sprint.endDate} · committed {sprint.committedPoints ?? '—'} points
             {sprint.scopeAddedPoints > 0 && ` · +${sprint.scopeAddedPoints} added after start`}
-          </Typography>
-        </Box>
+          </p>
+        </div>
 
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-          <FormControl size="small" sx={{ minWidth: 150 }}>
-            <InputLabel shrink htmlFor="filter-assignee">Assignee</InputLabel>
-            <Select
-              native
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <div className="flex flex-col gap-1.5 sm:w-40">
+            <Label htmlFor="filter-assignee">Assignee</Label>
+            <select
               id="filter-assignee"
-              label="Assignee"
+              className={SELECT_CLASS}
               value={assignee}
               onChange={(e) => setAssignee(e.target.value)}
             >
               <option value="">Everyone</option>
               <option value="me">Assigned to me</option>
-            </Select>
-          </FormControl>
+            </select>
+          </div>
 
-          <FormControl size="small" sx={{ minWidth: 150 }}>
-            <InputLabel shrink htmlFor="filter-type">Type</InputLabel>
-            <Select
-              native
+          <div className="flex flex-col gap-1.5 sm:w-40">
+            <Label htmlFor="filter-type">Type</Label>
+            <select
               id="filter-type"
-              label="Type"
+              className={SELECT_CLASS}
               value={type}
               onChange={(e) => setType(e.target.value)}
             >
@@ -338,55 +305,45 @@ export function BoardPage() {
               {Object.entries(TYPE_LABELS).map(([value, label]) => (
                 <option key={value} value={value}>{label}</option>
               ))}
-            </Select>
-          </FormControl>
-        </Stack>
-      </Stack>
+            </select>
+          </div>
+        </div>
+      </div>
 
       {error && (
-        <Alert
-          severity="warning"
-          action={
-            reapply ? (
-              <Button color="inherit" size="small" onClick={() => void reapplyMove()}>
+        <Alert className="mb-4">
+          <AlertDescription className="flex flex-wrap items-center gap-3">
+            {error}
+            {reapply && (
+              <Button size="sm" onClick={() => void reapplyMove()}>
                 Re-apply my move
               </Button>
-            ) : undefined
-          }
-          sx={{ mb: 2 }}
-        >
-          {error}
+            )}
+          </AlertDescription>
         </Alert>
       )}
 
       <DndContext sensors={sensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
-        <Box
-          sx={{
-            display: 'grid',
-            gap: 1.5,
-            gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(4, 1fr)' },
-            alignItems: 'start',
-          }}
-        >
+        <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {columns.map((column) => (
             <Column key={column.status} column={column} onMove={move} disabled={pending} />
           ))}
-        </Box>
+        </div>
 
         <DragOverlay>
           {active && (
-            <Paper className="card overlay" data-key={active.key} sx={{ p: 1.25, boxShadow: 6, width: 260 }}>
-              <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', mb: 0.75 }}>
+            <Card className="card overlay w-64 p-2.5 shadow-lg" data-key={active.key}>
+              <span className="flex items-center gap-1.5">
                 <IssueTypeIcon type={active.type} />
-                <Typography variant="overline" sx={{ color: 'text.secondary', fontWeight: 700 }}>
+                <span className="text-xs font-bold tracking-wide text-muted-foreground uppercase">
                   {active.key}
-                </Typography>
-              </Stack>
-              <Typography variant="body2">{active.title}</Typography>
-            </Paper>
+                </span>
+              </span>
+              <p className="mt-1 text-sm leading-snug">{active.title}</p>
+            </Card>
           )}
         </DragOverlay>
       </DndContext>
-    </Box>
+    </main>
   );
 }

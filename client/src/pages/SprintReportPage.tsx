@@ -1,5 +1,4 @@
-import { Alert, Box, Button, CircularProgress, Grid, Paper, Stack, Typography } from '@mui/material';
-import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import {
   CartesianGrid,
   Legend,
@@ -11,6 +10,12 @@ import {
   YAxis,
 } from 'recharts';
 import { useBurndown, useSprintReport } from '../api/hooks';
+import { Alert, AlertDescription } from '../components/ui/alert';
+import { Button } from '../components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
+import { Skeleton } from '../components/ui/skeleton';
+
+const AXIS = '#8493ab';
 
 export function SprintReportPage() {
   const { id } = useParams<{ id: string }>();
@@ -20,18 +25,23 @@ export function SprintReportPage() {
 
   if (report.isLoading) {
     return (
-      <Box component="main" sx={{ p: 3 }}>
-        <CircularProgress size={28} />
-      </Box>
+      <main className="p-6">
+        <Skeleton className="mb-4 h-9 w-72" />
+        <Skeleton className="h-32 w-full" />
+      </main>
     );
   }
 
   if (report.error || !report.data) {
     return (
-      <Box component="main" sx={{ p: 3 }}>
-        <Alert severity="error" sx={{ mb: 2 }}>No sprint with that id.</Alert>
-        <Button component={RouterLink} to="/projects" variant="outlined">Back to projects</Button>
-      </Box>
+      <main className="p-6">
+        <Alert variant="destructive" className="mb-4">
+          <AlertDescription>No sprint with that id.</AlertDescription>
+        </Alert>
+        <Button variant="outline" onClick={() => navigate('/projects')}>
+          Back to projects
+        </Button>
+      </main>
     );
   }
 
@@ -56,84 +66,93 @@ export function SprintReportPage() {
   ];
 
   return (
-    <Box component="main" sx={{ p: 3 }}>
-      <Stack direction="row" spacing={2} sx={{ alignItems: 'flex-start', justifyContent: 'space-between', mb: 3 }}>
-        <Box>
-          <Typography variant="h1">{data.sprint.name}</Typography>
+    <main className="p-6">
+      <div className="mb-6 flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold">{data.sprint.name}</h1>
           {data.sprint.goal && (
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-              {data.sprint.goal}
-            </Typography>
+            <p className="mt-1 text-sm text-muted-foreground">{data.sprint.goal}</p>
           )}
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
+          <p className="mt-0.5 text-sm text-muted-foreground">
             {data.sprint.startDate} to {data.sprint.endDate}
-          </Typography>
-        </Box>
-        <Button variant="outlined" onClick={() => navigate(-1)}>Back</Button>
-      </Stack>
+          </p>
+        </div>
+        <Button variant="outline" onClick={() => navigate(-1)}>
+          Back
+        </Button>
+      </div>
 
-      <Grid container spacing={2} sx={{ mb: 3 }}>
+      <div className="mb-6 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
         {stats.map((stat) => (
-          <Grid key={stat.label} size={{ xs: 6, sm: 4, md: 2 }}>
-            <Paper sx={{ p: 2 }}>
-              <Typography variant="h1" sx={{ mb: 0.25 }}>{stat.value}</Typography>
-              <Typography variant="subtitle2" color="text.secondary" sx={{ textTransform: 'uppercase' }}>
+          <Card key={stat.label}>
+            <CardContent>
+              <p className="text-3xl font-semibold tabular-nums">{stat.value}</p>
+              <p className="text-xs font-bold tracking-wide text-muted-foreground uppercase">
                 {stat.label}
-              </Typography>
-            </Paper>
-          </Grid>
+              </p>
+            </CardContent>
+          </Card>
         ))}
-      </Grid>
+      </div>
 
-      <Paper sx={{ p: 2.5 }}>
-        <Typography variant="h2" sx={{ mb: 2 }}>Burndown</Typography>
+      <Card>
+        <CardHeader>
+          <CardTitle>Burndown</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {!chart && <p className="text-sm text-muted-foreground">Loading chart…</p>}
 
-        {!chart && <Typography color="text.secondary">Loading chart…</Typography>}
+          {chart && (
+            <div role="img" aria-label={`Burndown for ${chart.sprint.name}`} className="h-64 w-full">
+              <ResponsiveContainer width="100%" height={260}>
+                <LineChart data={series} margin={{ top: 8, right: 16, bottom: 8, left: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                  <XAxis dataKey="day" tick={{ fontSize: 12, fill: AXIS }} />
+                  <YAxis tick={{ fontSize: 12, fill: AXIS }} allowDecimals={false} />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: 'var(--popover)',
+                      border: '1px solid var(--border)',
+                      borderRadius: 6,
+                      color: 'var(--popover-foreground)',
+                    }}
+                    formatter={(value: number, name: string) => [`${value} points`, name]}
+                    labelFormatter={(label: string, payload) =>
+                      payload?.[0]?.payload?.date ? `${label} (${payload[0].payload.date})` : label
+                    }
+                  />
+                  <Legend />
+                  <Line
+                    type="monotone"
+                    dataKey="ideal"
+                    name="Ideal"
+                    stroke={AXIS}
+                    strokeDasharray="4 4"
+                    dot={false}
+                    strokeWidth={1.5}
+                    isAnimationActive={false}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="remaining"
+                    name="Remaining"
+                    stroke="var(--primary)"
+                    strokeWidth={2.5}
+                    dot={{ r: 2.5 }}
+                    isAnimationActive={false}
+                  />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          )}
 
-        {chart && (
-          <Box role="img" aria-label={`Burndown for ${chart.sprint.name}`} sx={{ height: 260, width: '100%' }}>
-            <ResponsiveContainer width="100%" height={260}>
-              <LineChart data={series} margin={{ top: 8, right: 16, bottom: 8, left: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#dcdfe4" />
-                <XAxis dataKey="day" tick={{ fontSize: 12, fill: '#626f86' }} />
-                <YAxis tick={{ fontSize: 12, fill: '#626f86' }} allowDecimals={false} />
-                <Tooltip
-                  formatter={(value: number, name: string) => [`${value} points`, name]}
-                  labelFormatter={(label: string, payload) =>
-                    payload?.[0]?.payload?.date ? `${label} (${payload[0].payload.date})` : label
-                  }
-                />
-                <Legend />
-                <Line
-                  type="monotone"
-                  dataKey="ideal"
-                  name="Ideal"
-                  stroke="#626f86"
-                  strokeDasharray="4 4"
-                  dot={false}
-                  strokeWidth={1.5}
-                  isAnimationActive={false}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="remaining"
-                  name="Remaining"
-                  stroke="#0c66e4"
-                  strokeWidth={2.5}
-                  dot={{ r: 2.5 }}
-                  isAnimationActive={false}
-                />
-              </LineChart>
-            </ResponsiveContainer>
-          </Box>
-        )}
-
-        {chart && (
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
-            {chart.totalDays} days · {chart.sprint.committedPoints} points planned at start.
-          </Typography>
-        )}
-      </Paper>
-    </Box>
+          {chart && (
+            <p className="mt-4 text-sm text-muted-foreground">
+              {chart.totalDays} days · {chart.sprint.committedPoints} points planned at start.
+            </p>
+          )}
+        </CardContent>
+      </Card>
+    </main>
   );
 }

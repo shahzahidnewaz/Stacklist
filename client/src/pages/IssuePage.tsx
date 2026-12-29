@@ -1,19 +1,3 @@
-import {
-  Alert,
-  Box,
-  Button,
-  CircularProgress,
-  Divider,
-  FormControl,
-  Grid,
-  InputLabel,
-  MenuItem,
-  Paper,
-  Select,
-  Stack,
-  TextField,
-  Typography,
-} from '@mui/material';
 import { useState } from 'react';
 import { Link as RouterLink, useParams } from 'react-router-dom';
 import { ApiError } from '../api/client';
@@ -36,17 +20,16 @@ import {
   type Priority,
 } from '../api/types';
 import { IssueTypeIcon } from '../components/IssueBadges';
+import { Alert, AlertDescription } from '../components/ui/alert';
+import { Button } from '../components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
+import { Input } from '../components/ui/input';
+import { Label } from '../components/ui/label';
+import { Skeleton } from '../components/ui/skeleton';
+import { Textarea } from '../components/ui/textarea';
 
-const visuallyHidden = {
-  border: 0,
-  clip: 'rect(0 0 0 0)',
-  height: 1,
-  m: -1,
-  overflow: 'hidden',
-  p: 0,
-  position: 'absolute',
-  width: 1,
-} as const;
+const SELECT_CLASS =
+  'h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30';
 
 export function IssuePage() {
   const { key } = useParams<{ key: string }>();
@@ -71,18 +54,23 @@ export function IssuePage() {
 
   if (issueQuery.isLoading) {
     return (
-      <Box component="main" sx={{ p: 3 }}>
-        <CircularProgress size={28} />
-      </Box>
+      <main className="mx-auto w-full max-w-6xl p-6">
+        <Skeleton className="mb-4 h-9 w-96" />
+        <Skeleton className="h-96 w-full" />
+      </main>
     );
   }
 
   if (issueQuery.error || !issueQuery.data) {
     return (
-      <Box component="main" sx={{ p: 3 }}>
-        <Alert severity="error" sx={{ mb: 2 }}>No issue with the key {key}.</Alert>
-        <Button component={RouterLink} to="/projects" variant="outlined">Back to projects</Button>
-      </Box>
+      <main className="mx-auto w-full max-w-6xl p-6">
+        <Alert variant="destructive" className="mb-4">
+          <AlertDescription>No issue with the key {key}.</AlertDescription>
+        </Alert>
+        <Button asChild variant="outline">
+          <RouterLink to="/projects">Back to projects</RouterLink>
+        </Button>
+      </main>
     );
   }
 
@@ -155,215 +143,205 @@ export function IssuePage() {
   }
 
   return (
-    <Box component="main" sx={{ maxWidth: 1152, mx: 'auto', p: 3 }}>
-      <Stack
-        direction={{ xs: 'column', sm: 'row' }}
-        spacing={2}
-        sx={{ alignItems: { sm: 'flex-start' }, justifyContent: 'space-between', mb: 3 }}
-      >
-        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+    <main className="mx-auto w-full max-w-6xl p-6">
+      <div className="mb-6 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <h1 className="flex items-start gap-2 text-2xl font-semibold">
           <IssueTypeIcon type={issue.type} />
-          <Typography variant="h1">
-            <Box component="span" sx={{ color: 'text.secondary', fontSize: '0.875rem', mr: 1 }}>
-              {issue.key}
-            </Box>
+          <span>
+            <span className="mr-2 text-sm text-muted-foreground">{issue.key}</span>
             {titleDraft ?? issue.title}
-          </Typography>
-        </Stack>
-        <Typography variant="caption" color="text.secondary">version {issue.version}</Typography>
-      </Stack>
+          </span>
+        </h1>
+        <span className="shrink-0 text-xs text-muted-foreground">version {issue.version}</span>
+      </div>
 
       {conflict && (
-        <Alert
-          severity="warning"
-          sx={{ mb: 2 }}
-          action={
-            <Stack direction="row" spacing={1}>
-              {reapply && (
-                <Button color="inherit" size="small" onClick={() => void reapplyChange()}>
-                  Re-apply my change
-                </Button>
-              )}
-              <Button color="inherit" size="small" onClick={() => { setConflict(null); setReapply(null); }}>
-                Dismiss
+        <Alert className="mb-4">
+          <AlertDescription className="flex flex-wrap items-center gap-3">
+            {conflict}
+            {reapply && (
+              <Button size="sm" onClick={() => void reapplyChange()}>
+                Re-apply my change
               </Button>
-            </Stack>
-          }
-        >
-          {conflict}
+            )}
+            <Button size="sm" variant="outline" onClick={() => { setConflict(null); setReapply(null); }}>
+              Dismiss
+            </Button>
+          </AlertDescription>
         </Alert>
       )}
 
-      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+      {error && (
+        <Alert variant="destructive" className="mb-4">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
 
-      <Grid container spacing={3}>
-        <Grid size={{ xs: 12, md: 8 }}>
-          <Stack spacing={3}>
-            <Paper sx={{ p: 2.5 }}>
-              <TextField
-                id="issue-title"
-                label="Title"
-                fullWidth
-                value={titleDraft ?? issue.title}
-                onChange={(e) => setTitleDraft(e.target.value)}
-                onBlur={() => {
-                  if (titleDraft !== null && titleDraft !== issue.title) {
-                    void applyChange({ title: titleDraft });
-                  }
-                }}
-                slotProps={{ htmlInput: { maxLength: 200 } }}
-              />
-            </Paper>
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+        <div className="flex flex-col gap-6 lg:col-span-8">
+          <Card>
+            <CardContent>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="issue-title">Title</Label>
+                <Input
+                  id="issue-title"
+                  maxLength={200}
+                  value={titleDraft ?? issue.title}
+                  onChange={(e) => setTitleDraft(e.target.value)}
+                  onBlur={() => {
+                    if (titleDraft !== null && titleDraft !== issue.title) {
+                      void applyChange({ title: titleDraft });
+                    }
+                  }}
+                />
+              </div>
+            </CardContent>
+          </Card>
 
-            {issue.bugDetails && (
-              <Paper sx={{ p: 2.5 }}>
-                <Typography variant="h2" sx={{ mb: 1.5 }}>Bug details</Typography>
-                <Stack spacing={1.5}>
-                  {([
-                    ['Severity', issue.bugDetails.severity],
-                    ['Environment', issue.bugDetails.environment],
-                    ['Expected', issue.bugDetails.expectedResult],
-                    ['Actual', issue.bugDetails.actualResult],
-                  ] as const).map(([label, value]) => (
-                    <Box key={label}>
-                      <Typography variant="subtitle2" color="text.secondary" sx={{ textTransform: 'uppercase' }}>
-                        {label}
-                      </Typography>
-                      <Typography variant="body2">{value}</Typography>
-                    </Box>
-                  ))}
-                  <Box>
-                    <Typography variant="subtitle2" color="text.secondary" sx={{ textTransform: 'uppercase' }}>
-                      Steps to reproduce
-                    </Typography>
-                    <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>
-                      {issue.bugDetails.stepsToReproduce}
-                    </Typography>
-                  </Box>
-                </Stack>
-              </Paper>
-            )}
+          {issue.bugDetails && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Bug details</CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-4">
+                {([
+                  ['Severity', issue.bugDetails.severity],
+                  ['Environment', issue.bugDetails.environment],
+                  ['Expected', issue.bugDetails.expectedResult],
+                  ['Actual', issue.bugDetails.actualResult],
+                ] as const).map(([label, value]) => (
+                  <div key={label}>
+                    <p className="text-xs font-bold tracking-wide text-muted-foreground uppercase">{label}</p>
+                    <p className="text-sm">{value}</p>
+                  </div>
+                ))}
+                <div>
+                  <p className="text-xs font-bold tracking-wide text-muted-foreground uppercase">
+                    Steps to reproduce
+                  </p>
+                  <p className="text-sm whitespace-pre-wrap">{issue.bugDetails.stepsToReproduce}</p>
+                </div>
+              </CardContent>
+            </Card>
+          )}
 
-            {links.data && links.data.length > 0 && (
-              <Paper sx={{ p: 2.5 }}>
-                <Typography variant="h2" sx={{ mb: 1.5 }}>Linked stories</Typography>
-                <Stack divider={<Divider />} spacing={1}>
-                  {links.data.map((link) => (
-                    <Stack key={link.storyKey} direction="row" spacing={1.5} sx={{ alignItems: 'center', pt: 1 }}>
-                      <Typography
-                        component={RouterLink}
-                        to={`/issues/${link.storyKey}`}
-                        variant="overline"
-                        sx={{ color: 'primary.main', fontWeight: 700 }}
-                      >
-                        {link.storyKey}
-                      </Typography>
-                      <Typography variant="body2" sx={{ flexGrow: 1 }}>{link.title}</Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        {STATUS_LABELS[link.status]}
-                      </Typography>
-                    </Stack>
-                  ))}
-                </Stack>
-              </Paper>
-            )}
+          {links.data && links.data.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Linked stories</CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-2">
+                {links.data.map((link) => (
+                  <div key={link.storyKey} className="flex items-center gap-3 border-b border-border pb-2 last:border-b-0 last:pb-0">
+                    <RouterLink
+                      to={`/issues/${link.storyKey}`}
+                      className="shrink-0 text-xs font-bold tracking-wide text-primary uppercase hover:underline"
+                    >
+                      {link.storyKey}
+                    </RouterLink>
+                    <span className="min-w-0 flex-1 truncate text-sm">{link.title}</span>
+                    <span className="shrink-0 text-xs text-muted-foreground">
+                      {STATUS_LABELS[link.status]}
+                    </span>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
 
-            <Paper sx={{ p: 2.5 }}>
-              <Typography variant="h2" sx={{ mb: 2 }}>
+          <Card>
+            <CardHeader>
+              <CardTitle>
                 Comments{' '}
-                <Box component="span" sx={{ color: 'text.secondary', fontWeight: 400 }}>
-                  {comments.data?.length ?? 0}
-                </Box>
-              </Typography>
+                <span className="ml-1 font-normal text-muted-foreground">{comments.data?.length ?? 0}</span>
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              {comments.isLoading && <Skeleton className="h-16 w-full" />}
 
-              {comments.isLoading && <CircularProgress size={22} />}
-
-              <Stack component="ul" divider={<Divider />} spacing={2} sx={{ listStyle: 'none', m: 0, mb: 3, p: 0 }}>
+              <ul className="mb-6 flex list-none flex-col gap-4 p-0">
                 {comments.data?.map((comment) => (
-                  <Box component="li" key={comment.id} sx={{ pt: 1 }}>
-                    <Stack direction="row" spacing={1} sx={{ alignItems: 'baseline', mb: 0.75 }}>
-                      <Typography variant="body2" sx={{ fontWeight: 700 }}>{comment.author.fullName}</Typography>
-                      <Typography component="time" dateTime={comment.createdAt} variant="caption" color="text.secondary">
+                  <li key={comment.id} className="border-b border-border pb-4 last:border-b-0 last:pb-0">
+                    <div className="mb-1.5 flex items-baseline gap-2">
+                      <strong className="text-sm">{comment.author.fullName}</strong>
+                      <time dateTime={comment.createdAt} className="text-xs text-muted-foreground">
                         {new Date(comment.createdAt).toLocaleString()}
-                      </Typography>
+                      </time>
                       {comment.isEdited && (
-                        <Typography variant="caption" color="text.secondary">(edited)</Typography>
+                        <span className="text-xs text-muted-foreground">(edited)</span>
                       )}
                       {editingId !== comment.id && (
                         <Button
-                          size="small"
-                          variant="text"
+                          variant="link"
+                          size="xs"
+                          className="ml-auto h-auto p-0"
                           onClick={() => {
                             setEditingId(comment.id);
                             setEditingBody(comment.body);
                           }}
-                          sx={{ ml: 'auto !important', minWidth: 0, p: 0 }}
                         >
                           Edit
                         </Button>
                       )}
-                    </Stack>
+                    </div>
 
                     {editingId === comment.id ? (
-                      <Stack spacing={1}>
-                        <Box component="label" htmlFor={`edit-${comment.id}`} sx={visuallyHidden}>
+                      <div className="flex flex-col gap-2">
+                        <Label htmlFor={`edit-${comment.id}`} className="sr-only">
                           Edit comment
-                        </Box>
-                        <TextField
+                        </Label>
+                        <Textarea
                           id={`edit-${comment.id}`}
-                          multiline
-                          minRows={3}
-                          fullWidth
+                          maxLength={5000}
                           value={editingBody}
                           onChange={(e) => setEditingBody(e.target.value)}
-                          slotProps={{ htmlInput: { maxLength: 5000 } }}
                         />
-                        <Stack direction="row" spacing={1}>
-                          <Button size="small" onClick={() => void submitEdit(comment.id)}>Save</Button>
-                          <Button size="small" variant="outlined" onClick={() => setEditingId(null)}>Cancel</Button>
-                        </Stack>
-                      </Stack>
+                        <div className="flex gap-2">
+                          <Button size="sm" onClick={() => void submitEdit(comment.id)}>Save</Button>
+                          <Button size="sm" variant="outline" onClick={() => setEditingId(null)}>Cancel</Button>
+                        </div>
+                      </div>
                     ) : (
-                      <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{comment.body}</Typography>
+                      <p className="text-sm whitespace-pre-wrap">{comment.body}</p>
                     )}
-                  </Box>
+                  </li>
                 ))}
-              </Stack>
+              </ul>
 
-              <Stack
-                component="form"
-                spacing={1}
+              <form
+                className="flex flex-col gap-2"
                 onSubmit={(event) => {
                   event.preventDefault();
                   void submitComment();
                 }}
               >
-                <TextField
+                <Label htmlFor="new-comment">Add a comment</Label>
+                <Textarea
                   id="new-comment"
-                  label="Add a comment"
-                  multiline
-                  minRows={3}
-                  fullWidth
                   required
+                  maxLength={5000}
                   value={commentBody}
                   onChange={(e) => setCommentBody(e.target.value)}
-                  slotProps={{ htmlInput: { maxLength: 5000 } }}
                 />
-                <Box>
+                <div>
                   <Button type="submit" disabled={createComment.isPending}>
                     {createComment.isPending ? 'Posting…' : 'Comment'}
                   </Button>
-                </Box>
-              </Stack>
-            </Paper>
+                </div>
+              </form>
+            </CardContent>
+          </Card>
 
-            <Paper sx={{ p: 2.5 }}>
-              <Typography variant="h2" sx={{ mb: 1.5 }}>Activity</Typography>
-              {activity.isLoading && <CircularProgress size={22} />}
-              <Stack component="ol" divider={<Divider />} spacing={1} className="activity-list" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+          <Card>
+            <CardHeader>
+              <CardTitle>Activity</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {activity.isLoading && <Skeleton className="h-16 w-full" />}
+              <ol className="activity-list flex list-none flex-col gap-2 p-0">
                 {activity.data?.map((entry) => (
-                  <Box component="li" key={entry.id} sx={{ fontSize: '0.875rem', pt: 1 }}>
-                    <Box component="strong">{entry.actor.fullName}</Box>{' '}
+                  <li key={entry.id} className="text-sm">
+                    <strong>{entry.actor.fullName}</strong>{' '}
                     {entry.field ? (
                       <>
                         changed {entry.field}
@@ -373,63 +351,82 @@ export function IssuePage() {
                     ) : (
                       entry.action.toLowerCase().replace(/_/g, ' ')
                     )}
-                    <Typography component="time" dateTime={entry.createdAt} variant="caption" color="text.secondary" sx={{ ml: 0.5 }}>
+                    <time dateTime={entry.createdAt} className="ml-1 text-xs text-muted-foreground">
                       {new Date(entry.createdAt).toLocaleString()}
-                    </Typography>
-                  </Box>
+                    </time>
+                  </li>
                 ))}
-              </Stack>
-            </Paper>
-          </Stack>
-        </Grid>
+              </ol>
+            </CardContent>
+          </Card>
+        </div>
 
-        <Grid size={{ xs: 12, md: 4 }}>
-          <Stack spacing={2} sx={{ position: { md: 'sticky' }, top: { md: 80 } }}>
-            <Paper sx={{ p: 2.5 }}>
-              <Typography variant="h2" sx={{ mb: 2 }}>Details</Typography>
-              <Stack spacing={2}>
-                <TextField id="issue-type" label="Type" value={TYPE_LABELS[issue.type]} fullWidth slotProps={{ input: { readOnly: true } }} />
-                <TextField id="issue-status" label="Status" value={STATUS_LABELS[issue.status]} fullWidth slotProps={{ input: { readOnly: true } }} />
-                <FormControl size="small" fullWidth>
-                  <InputLabel id="issue-priority-label">Priority</InputLabel>
-                  <Select
-                    labelId="issue-priority-label"
-                    id="issue-priority"
-                    label="Priority"
-                    value={issue.priority}
-                    onChange={(e) => void applyChange({ priority: e.target.value as Priority })}
-                  >
-                    {Object.entries(PRIORITY_LABELS).map(([value, label]) => (
-                      <MenuItem key={value} value={value}>{label}</MenuItem>
-                    ))}
-                  </Select>
-                </FormControl>
-                <TextField id="issue-points" label="Story points" value={issue.storyPoints ?? 'Unestimated'} fullWidth slotProps={{ input: { readOnly: true } }} />
-                <TextField id="issue-assignee" label="Assignee" value={issue.assignee?.fullName ?? 'Unassigned'} fullWidth slotProps={{ input: { readOnly: true } }} />
-                <TextField id="issue-reporter" label="Reporter" value={issue.reporter.fullName} fullWidth slotProps={{ input: { readOnly: true } }} />
-                <TextField id="issue-sprint" label="Sprint" value={issue.sprint?.name ?? 'Backlog'} fullWidth slotProps={{ input: { readOnly: true } }} />
-              </Stack>
-            </Paper>
+        <div className="flex flex-col gap-4 lg:sticky lg:top-20 lg:col-span-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Details</CardTitle>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-4">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="issue-type">Type</Label>
+                <Input id="issue-type" readOnly value={TYPE_LABELS[issue.type]} />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="issue-status">Status</Label>
+                <Input id="issue-status" readOnly value={STATUS_LABELS[issue.status]} />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="issue-priority">Priority</Label>
+                <select
+                  id="issue-priority"
+                  className={SELECT_CLASS}
+                  value={issue.priority}
+                  onChange={(e) => void applyChange({ priority: e.target.value as Priority })}
+                >
+                  {Object.entries(PRIORITY_LABELS).map(([value, label]) => (
+                    <option key={value} value={value}>{label}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="issue-points">Story points</Label>
+                <Input id="issue-points" readOnly value={issue.storyPoints ?? 'Unestimated'} />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="issue-assignee">Assignee</Label>
+                <Input id="issue-assignee" readOnly value={issue.assignee?.fullName ?? 'Unassigned'} />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="issue-reporter">Reporter</Label>
+                <Input id="issue-reporter" readOnly value={issue.reporter.fullName} />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="issue-sprint">Sprint</Label>
+                <Input id="issue-sprint" readOnly value={issue.sprint?.name ?? 'Backlog'} />
+              </div>
+            </CardContent>
+          </Card>
 
-            <Paper sx={{ p: 2.5 }}>
-              <Typography variant="h2" sx={{ mb: 1.5 }}>Move status</Typography>
-              <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', gap: 1 }}>
-                {allowed.map((to) => (
-                  <Button
-                    key={to}
-                    size="small"
-                    variant="outlined"
-                    onClick={() => void changeStatus(to)}
-                    disabled={transition.isPending}
-                  >
-                    {STATUS_LABELS[to]}
-                  </Button>
-                ))}
-              </Stack>
-            </Paper>
-          </Stack>
-        </Grid>
-      </Grid>
-    </Box>
+          <Card>
+            <CardHeader>
+              <CardTitle>Move status</CardTitle>
+            </CardHeader>
+            <CardContent className="flex flex-wrap gap-2">
+              {allowed.map((to) => (
+                <Button
+                  key={to}
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void changeStatus(to)}
+                  disabled={transition.isPending}
+                >
+                  {STATUS_LABELS[to]}
+                </Button>
+              ))}
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    </main>
   );
 }

@@ -1,93 +1,70 @@
-import {
-  Box,
-  Checkbox,
-  Chip,
-  CircularProgress,
-  Divider,
-  FormControlLabel,
-  List,
-  ListItem,
-  ListItemButton,
-  ListItemText,
-  Paper,
-  Stack,
-  Typography,
-} from '@mui/material';
-import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { useProjects } from '../api/hooks';
 import type { Project } from '../api/types';
+import { Badge } from '../components/ui/badge';
+import { Card } from '../components/ui/card';
+import { Checkbox } from '../components/ui/checkbox';
+import { Label } from '../components/ui/label';
+import { Skeleton } from '../components/ui/skeleton';
+import { useState } from 'react';
 
 export function ProjectsPage() {
   const [includeArchived, setIncludeArchived] = useState(false);
   const { data, isLoading, error } = useProjects(includeArchived);
 
   return (
-    <Box component="main" sx={{ maxWidth: 1152, mx: 'auto', p: 3 }}>
-      <Stack
-        direction={{ xs: 'column', sm: 'row' }}
-        spacing={2}
-        sx={{ alignItems: { sm: 'center' }, justifyContent: 'space-between', mb: 3 }}
-      >
-        <Typography variant="h1">Projects</Typography>
+    <main className="mx-auto w-full max-w-6xl p-6">
+      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <h1 className="text-2xl font-semibold">Projects</h1>
 
-        <FormControlLabel
-          control={
-            <Checkbox
-              size="small"
-              checked={includeArchived}
-              onChange={(e) => setIncludeArchived(e.target.checked)}
-            />
-          }
-          label="Show archived"
-        />
-      </Stack>
+        <div className="flex items-center gap-2">
+          <Checkbox
+            id="show-archived"
+            checked={includeArchived}
+            onCheckedChange={(checked) => setIncludeArchived(checked === true)}
+          />
+          <Label htmlFor="show-archived" className="text-sm font-normal text-muted-foreground">
+            Show archived
+          </Label>
+        </div>
+      </div>
 
       {isLoading && (
-        <Box sx={{ display: 'flex', justifyContent: 'center', p: 4 }}>
-          <CircularProgress size={28} />
-        </Box>
+        <div className="flex flex-col gap-2">
+          <Skeleton className="h-14 w-full" />
+          <Skeleton className="h-14 w-full" />
+          <Skeleton className="h-14 w-full" />
+        </div>
       )}
 
-      {error && (
-        <Typography color="error" variant="body2">
-          Could not load projects.
-        </Typography>
-      )}
+      {error && <p className="text-sm text-destructive">Could not load projects.</p>}
 
       {data && data.items.length === 0 && (
-        <Typography color="text.secondary" variant="body2">
-          You are not a member of any project yet.
-        </Typography>
+        <p className="text-sm text-muted-foreground">You are not a member of any project yet.</p>
       )}
 
       {data && data.items.length > 0 && (
-        <Paper>
-          <List disablePadding>
-            {data.items.map((project: Project, index: number) => (
-              <Box key={project.key}>
-                {index > 0 && <Divider />}
-                <ListItem disablePadding>
-                  <ListItemButton component={RouterLink} to={`/projects/${project.key}`} sx={{ py: 1.25 }}>
-                    <Typography
-                      variant="overline"
-                      sx={{ color: 'text.secondary', fontWeight: 700, minWidth: 88 }}
-                    >
-                      {project.key}
-                    </Typography>
-                    <ListItemText
-                      primary={project.name}
-                      secondary={`${project.members.length} members`}
-                      slotProps={{ primary: { sx: { fontWeight: 500 } } }}
-                    />
-                    {project.isArchived && <Chip label="Archived" size="small" sx={{ ml: 1 }} />}
-                  </ListItemButton>
-                </ListItem>
-              </Box>
-            ))}
-          </List>
-        </Paper>
+        <Card className="divide-y divide-border overflow-hidden">
+          {data.items.map((project: Project) => (
+            <RouterLink
+              key={project.key}
+              to={`/projects/${project.key}`}
+              className="flex items-center gap-4 px-4 py-3 no-underline transition-colors hover:bg-muted"
+            >
+              <span className="w-20 shrink-0 text-xs font-bold tracking-wide text-muted-foreground uppercase">
+                {project.key}
+              </span>
+              <span className="min-w-0 flex-1 truncate font-medium text-foreground">
+                {project.name}
+              </span>
+              <span className="shrink-0 text-sm text-muted-foreground">
+                {project.members.length} members
+              </span>
+              {project.isArchived && <Badge variant="secondary">Archived</Badge>}
+            </RouterLink>
+          ))}
+        </Card>
       )}
-    </Box>
+    </main>
   );
 }

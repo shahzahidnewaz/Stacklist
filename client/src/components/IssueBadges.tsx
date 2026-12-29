@@ -1,73 +1,58 @@
-import BugReportIcon from '@mui/icons-material/BugReport';
-import CheckBoxIcon from '@mui/icons-material/CheckBox';
-import TaskAltIcon from '@mui/icons-material/TaskAlt';
-import { Box, Chip } from '@mui/material';
+import { Bug, CheckSquare, SquareCheckBig } from 'lucide-react';
 import { STATUS_LABELS, TYPE_LABELS, type IssueStatus, type IssueType } from '../api/types';
+import { Badge } from './ui/badge';
 
 const TYPE_COLOURS: Record<IssueType, string> = {
-  STORY: '#36b37e',
-  TASK: '#2684ff',
-  BUG: '#e54937',
+  STORY: 'text-emerald-600 dark:text-emerald-400',
+  TASK: 'text-sky-600 dark:text-sky-400',
+  BUG: 'text-rose-600 dark:text-rose-400',
 };
 
 export function IssueTypeIcon({ type }: { type: IssueType }) {
-  const common = { 'aria-hidden': true, sx: { color: TYPE_COLOURS[type], fontSize: 18 } };
+  const className = `size-4 shrink-0 ${TYPE_COLOURS[type]}`;
 
   return (
-    <Box component="span" title={TYPE_LABELS[type]} sx={{ display: 'inline-flex', flex: 'none' }}>
-      {type === 'STORY' && <CheckBoxIcon {...common} />}
-      {type === 'TASK' && <TaskAltIcon {...common} />}
-      {type === 'BUG' && <BugReportIcon {...common} />}
-    </Box>
+    <span title={TYPE_LABELS[type]} className="inline-flex shrink-0">
+      {type === 'STORY' && <CheckSquare className={className} aria-hidden />}
+      {type === 'TASK' && <SquareCheckBig className={className} aria-hidden />}
+      {type === 'BUG' && <Bug className={className} aria-hidden />}
+    </span>
   );
 }
 
-const STATUS_COLOURS: Record<IssueStatus, { bg: string; fg: string }> = {
-  TO_DO: { bg: '#f1f2f4', fg: '#44546f' },
-  IN_PROGRESS: { bg: '#deebff', fg: '#0055cc' },
-  IN_REVIEW: { bg: '#eae6ff', fg: '#5e4db2' },
-  DONE: { bg: '#dcfff1', fg: '#1f845a' },
+const STATUS_CLASS: Record<IssueStatus, string> = {
+  TO_DO: 'bg-muted text-muted-foreground',
+  IN_PROGRESS: 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300',
+  IN_REVIEW: 'bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-300',
+  DONE: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300',
 };
 
 export function StatusLozenge({ status }: { status: IssueStatus }) {
-  const colour = STATUS_COLOURS[status];
-
   return (
-    <Chip
-      label={STATUS_LABELS[status]}
-      size="small"
-      sx={{
-        bgcolor: colour.bg,
-        borderRadius: 1,
-        color: colour.fg,
-        fontSize: '0.6875rem',
-        fontWeight: 700,
-        height: 20,
-        letterSpacing: '0.02em',
-        textTransform: 'uppercase',
-      }}
-    />
+    <Badge className={`rounded-sm border-transparent uppercase ${STATUS_CLASS[status]}`}>
+      {STATUS_LABELS[status]}
+    </Badge>
   );
 }
 
-const PRIORITY_COLOURS: Record<string, string> = {
-  LOWEST: '#2684ff',
-  LOW: '#36b37e',
-  MEDIUM: '#ffab00',
-  HIGH: '#ff8b00',
-  HIGHEST: '#e54937',
+const PRIORITY_CLASS: Record<string, string> = {
+  LOWEST: 'text-sky-600 dark:text-sky-400',
+  LOW: 'text-emerald-600 dark:text-emerald-400',
+  MEDIUM: 'text-amber-600 dark:text-amber-400',
+  HIGH: 'text-orange-600 dark:text-orange-400',
+  HIGHEST: 'text-rose-600 dark:text-rose-400',
 };
 
 export function PriorityIcon({ priority }: { priority: string }) {
   return (
-    <Box
-      component="span"
-      title={priority}
-      sx={{ display: 'inline-flex', flex: 'none', alignItems: 'center' }}
-    >
-      <svg viewBox="0 0 16 16" aria-hidden="true" width={14} height={14}>
-        <path d="M8 2.5l5.5 10.5h-11z" fill={PRIORITY_COLOURS[priority] ?? '#626f86'} />
+    <span title={priority} className="inline-flex shrink-0 items-center">
+      <svg
+        viewBox="0 0 16 16"
+        aria-hidden
+        className={`size-3.5 ${PRIORITY_CLASS[priority] ?? 'text-muted-foreground'}`}
+      >
+        <path d="M8 2.5l5.5 10.5h-11z" fill="currentColor" />
       </svg>
-    </Box>
+    </span>
   );
 }

@@ -1,25 +1,24 @@
-import {
-  Alert,
-  Box,
-  Button,
-  CircularProgress,
-  FormControl,
-  MenuItem,
-  Paper,
-  Select,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  Typography,
-} from '@mui/material';
 import { useState } from 'react';
 import { Link as RouterLink, useParams } from 'react-router-dom';
 import { ApiError } from '../api/client';
 import { useProject, useUpdateMemberFunction } from '../api/hooks';
 import type { MemberFunction, ProjectMember } from '../api/types';
+import { Alert, AlertDescription } from '../components/ui/alert';
+import { Button } from '../components/ui/button';
+import { Card } from '../components/ui/card';
+import { Label } from '../components/ui/label';
+import { Skeleton } from '../components/ui/skeleton';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '../components/ui/table';
+
+const SELECT_CLASS =
+  'h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30';
 
 export function MembersPage() {
   const { key } = useParams<{ key: string }>();
@@ -29,18 +28,23 @@ export function MembersPage() {
 
   if (project.isLoading) {
     return (
-      <Box component="main" sx={{ p: 3 }}>
-        <CircularProgress size={28} />
-      </Box>
+      <main className="mx-auto w-full max-w-6xl p-6">
+        <Skeleton className="mb-4 h-9 w-48" />
+        <Skeleton className="h-64 w-full" />
+      </main>
     );
   }
 
   if (project.error || !project.data) {
     return (
-      <Box component="main" sx={{ p: 3 }}>
-        <Alert severity="error" sx={{ mb: 2 }}>No project with the key {key}.</Alert>
-        <Button component={RouterLink} to="/projects" variant="outlined">Back to projects</Button>
-      </Box>
+      <main className="mx-auto w-full max-w-6xl p-6">
+        <Alert variant="destructive" className="mb-4">
+          <AlertDescription>No project with the key {key}.</AlertDescription>
+        </Alert>
+        <Button asChild variant="outline">
+          <RouterLink to="/projects">Back to projects</RouterLink>
+        </Button>
+      </main>
     );
   }
 
@@ -58,52 +62,57 @@ export function MembersPage() {
   }
 
   return (
-    <Box component="main" sx={{ maxWidth: 1152, mx: 'auto', p: 3 }}>
-      <Box sx={{ mb: 3 }}>
-        <Typography variant="h1">Members</Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-          A QA member may send an issue back from In Review or verify it as Done.
-          Everyone else is a Developer.
-        </Typography>
-      </Box>
+    <main className="mx-auto w-full max-w-6xl p-6">
+      <div className="mb-6">
+        <h1 className="text-2xl font-semibold">Members</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          A QA member may send an issue back from In Review or verify it as Done. Everyone else
+          is a Developer.
+        </p>
+      </div>
 
-      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+      {error && (
+        <Alert variant="destructive" className="mb-4">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
 
-      <TableContainer component={Paper}>
+      <Card className="overflow-hidden">
         <Table className="backlog">
-          <TableHead>
+          <TableHeader>
             <TableRow>
-              <TableCell>Name</TableCell>
-              <TableCell>Email</TableCell>
-              <TableCell>System role</TableCell>
-              <TableCell>Function</TableCell>
+              <TableHead>Name</TableHead>
+              <TableHead>Email</TableHead>
+              <TableHead>System role</TableHead>
+              <TableHead>Function</TableHead>
             </TableRow>
-          </TableHead>
+          </TableHeader>
           <TableBody>
             {project.data.members.map((member) => (
-              <TableRow key={member.id} hover>
+              <TableRow key={member.id}>
                 <TableCell>{member.fullName}</TableCell>
-                <TableCell>{member.email}</TableCell>
-                <TableCell>{member.role}</TableCell>
+                <TableCell className="text-muted-foreground">{member.email}</TableCell>
+                <TableCell className="text-muted-foreground">{member.role}</TableCell>
                 <TableCell>
-                  <FormControl size="small" sx={{ minWidth: 150 }}>
-                    <Select
-                      id={`fn-${member.id}`}
-                      inputProps={{ 'aria-label': `Function for ${member.fullName}` }}
-                      value={member.function}
-                      onChange={(e) => void change(member, e.target.value as MemberFunction)}
-                      disabled={member.id === project.data?.manager.id || updateFunction.isPending}
-                    >
-                      <MenuItem value="DEVELOPER">Developer</MenuItem>
-                      <MenuItem value="QA">QA</MenuItem>
-                    </Select>
-                  </FormControl>
+                  <Label htmlFor={`fn-${member.id}`} className="sr-only">
+                    Function for {member.fullName}
+                  </Label>
+                  <select
+                    id={`fn-${member.id}`}
+                    className={`${SELECT_CLASS} sm:w-40`}
+                    value={member.function}
+                    onChange={(e) => void change(member, e.target.value as MemberFunction)}
+                    disabled={member.id === project.data?.manager.id || updateFunction.isPending}
+                  >
+                    <option value="DEVELOPER">Developer</option>
+                    <option value="QA">QA</option>
+                  </select>
                 </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
-      </TableContainer>
-    </Box>
+      </Card>
+    </main>
   );
 }

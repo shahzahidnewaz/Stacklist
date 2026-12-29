@@ -1,24 +1,16 @@
-import {
-  AppBar,
-  Avatar,
-  Box,
-  Breadcrumbs,
-  Button,
-  Divider,
-  Drawer,
-  Link as MuiLink,
-  List,
-  ListItemButton,
-  ListItemText,
-  Stack,
-  Toolbar,
-  Typography,
-} from '@mui/material';
+import { Moon, Sun } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link as RouterLink, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
+import { useColorMode } from './ThemeModeProvider';
+import { Avatar, AvatarFallback } from './ui/avatar';
+import { Button } from './ui/button';
+import { Separator } from './ui/separator';
 
-const DRAWER_WIDTH = 240;
+const NAV_ITEMS = [
+  { to: '/projects', label: 'Projects', end: true },
+  { to: '/dashboard', label: 'Dashboard', end: false },
+];
 
 function initials(fullName: string): string {
   const parts = fullName.trim().split(/\s+/);
@@ -60,6 +52,7 @@ function useBreadcrumbs(): { label: string; to?: string }[] {
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { user, logout } = useAuth();
+  const { mode, toggle } = useColorMode();
   const navigate = useNavigate();
   const crumbs = useBreadcrumbs();
 
@@ -68,111 +61,83 @@ export function AppShell({ children }: { children: ReactNode }) {
     navigate('/login', { replace: true });
   }
 
-  const navItems = [
-    { to: '/projects', label: 'Projects', end: true },
-    { to: '/dashboard', label: 'Dashboard', end: false },
-  ];
-
   return (
-    <Box sx={{ display: 'flex', minHeight: '100vh' }}>
-      <Drawer
-        variant="permanent"
-        sx={{
-          display: { xs: 'none', md: 'block' },
-          width: DRAWER_WIDTH,
-          flexShrink: 0,
-          '& .MuiDrawer-paper': {
-            boxSizing: 'border-box',
-            width: DRAWER_WIDTH,
-            bgcolor: '#101214',
-            color: '#c7d1db',
-            borderRight: 'none',
-          },
-        }}
-      >
-        <Box sx={{ px: 2, py: 2.5 }}>
-          <Typography
-            component={RouterLink}
-            to="/projects"
-            sx={{ color: '#fff', fontWeight: 700, fontSize: '1.05rem', textDecoration: 'none' }}
-          >
+    <div className="flex min-h-screen bg-background">
+      <aside className="hidden w-60 shrink-0 flex-col bg-sidebar text-sidebar-foreground md:flex">
+        <div className="px-4 py-5">
+          <RouterLink to="/projects" className="text-lg font-bold text-white no-underline">
             Stacklist
-          </Typography>
-        </Box>
+          </RouterLink>
+        </div>
 
-        <Divider sx={{ borderColor: 'rgba(255,255,255,0.12)' }} />
+        <Separator className="bg-sidebar-border" />
 
-        <List sx={{ px: 1, py: 1 }}>
-          {navItems.map((item) => (
-            <ListItemButton
+        <nav className="flex flex-col gap-1 p-2" aria-label="Application">
+          {NAV_ITEMS.map((item) => (
+            <NavLink
               key={item.to}
-              component={NavLink}
               to={item.to}
               end={item.end}
-              sx={{
-                borderRadius: 1,
-                color: '#c7d1db',
-                mb: 0.25,
-                '&.active': { bgcolor: 'rgba(255,255,255,0.14)', color: '#fff' },
-                '&:hover': { bgcolor: 'rgba(255,255,255,0.08)' },
-              }}
+              className={({ isActive }) =>
+                `rounded-md px-3 py-2 text-sm font-medium no-underline transition-colors ${
+                  isActive
+                    ? 'bg-sidebar-primary text-white'
+                    : 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground'
+                }`
+              }
             >
-              <ListItemText
-                primary={item.label}
-                slotProps={{ primary: { sx: { fontSize: '0.875rem', fontWeight: 500 } } }}
-              />
-            </ListItemButton>
+              {item.label}
+            </NavLink>
           ))}
-        </List>
-      </Drawer>
+        </nav>
+      </aside>
 
-      <Box sx={{ display: 'flex', flexDirection: 'column', flexGrow: 1, minWidth: 0 }}>
-        <AppBar
-          position="sticky"
-          color="inherit"
-          elevation={0}
-          sx={{ borderBottom: '1px solid', borderColor: 'divider', bgcolor: 'background.paper' }}
-        >
-          <Toolbar sx={{ gap: 2, justifyContent: 'space-between' }}>
-            <Breadcrumbs separator="/" aria-label="breadcrumb">
-              {crumbs.map((crumb, index) =>
-                crumb.to ? (
-                  <MuiLink
-                    key={`${crumb.label}-${index}`}
-                    component={RouterLink}
-                    to={crumb.to}
-                    underline="hover"
-                    color="text.secondary"
-                    variant="body2"
-                  >
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-10 flex h-14 items-center justify-between gap-4 border-b border-border bg-card/80 px-6 backdrop-blur-md">
+          <nav aria-label="breadcrumb" className="flex min-w-0 items-center gap-2 text-sm">
+            {crumbs.map((crumb, index) => (
+              <span key={`${crumb.label}-${index}`} className="flex min-w-0 items-center gap-2">
+                {index > 0 && <span className="text-muted-foreground">/</span>}
+                {crumb.to ? (
+                  <RouterLink to={crumb.to} className="text-muted-foreground hover:text-foreground">
                     {crumb.label}
-                  </MuiLink>
+                  </RouterLink>
                 ) : (
-                  <Typography key={`${crumb.label}-${index}`} color="text.primary" variant="body2">
-                    {crumb.label}
-                  </Typography>
-                ),
-              )}
-            </Breadcrumbs>
+                  <span className="truncate font-medium text-foreground">{crumb.label}</span>
+                )}
+              </span>
+            ))}
+          </nav>
 
-            {user && (
-              <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
-                <Avatar sx={{ bgcolor: 'primary.main', fontSize: '0.6875rem', fontWeight: 700, height: 28, width: 28 }}>
+          {user && (
+            <div className="flex shrink-0 items-center gap-3">
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={toggle}
+                aria-label={mode === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+                title={mode === 'dark' ? 'Switch to light' : 'Switch to dark'}
+              >
+                {mode === 'dark' ? <Sun /> : <Moon />}
+              </Button>
+
+              <Avatar className="size-7">
+                <AvatarFallback className="bg-primary text-xs font-bold text-primary-foreground">
                   {initials(user.fullName)}
-                </Avatar>
-                <Typography variant="body2" color="text.secondary" sx={{ display: { xs: 'none', sm: 'block' } }}>
-                  {user.fullName}
-                </Typography>
-                <Button variant="outlined" size="small" onClick={() => void signOut()}>
-                  Sign out
-                </Button>
-              </Stack>
-            )}
-          </Toolbar>
-        </AppBar>
+                </AvatarFallback>
+              </Avatar>
 
-        <Box sx={{ flexGrow: 1 }}>{children}</Box>
-      </Box>
-    </Box>
+              <span className="hidden text-sm text-muted-foreground sm:inline">{user.fullName}</span>
+
+              <Button variant="outline" size="sm" onClick={() => void signOut()}>
+                Sign out
+              </Button>
+            </div>
+          )}
+        </header>
+
+        <div className="flex-1">{children}</div>
+      </div>
+    </div>
   );
 }

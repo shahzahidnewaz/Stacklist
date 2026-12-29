@@ -1,51 +1,64 @@
+import { useState, type ReactNode } from 'react';
+import { useDashboard } from '../api/hooks';
+import { STATUS_LABELS, TYPE_LABELS, type IssueStatus } from '../api/types';
+import { Alert, AlertDescription } from '../components/ui/alert';
+import { Card, CardContent } from '../components/ui/card';
+import { Label } from '../components/ui/label';
+import { Progress } from '../components/ui/progress';
+import { Skeleton } from '../components/ui/skeleton';
 import {
-  Alert,
-  Box,
-  CircularProgress,
-  FormControl,
-  Grid,
-  InputLabel,
-  LinearProgress,
-  Paper,
-  Select,
-  Stack,
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableHead,
+  TableHeader,
   TableRow,
-  Typography,
-} from '@mui/material';
-import { useState } from 'react';
-import { useDashboard } from '../api/hooks';
-import { STATUS_LABELS, TYPE_LABELS, type IssueStatus } from '../api/types';
+} from '../components/ui/table';
+
+const SELECT_CLASS =
+  'h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30';
+
+const WIDGET_CLASS = 'widget rounded-xl bg-card text-sm text-card-foreground ring-1 ring-foreground/10';
+
+function Widget({
+  title,
+  children,
+  className = '',
+}: {
+  title: string;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <section className={`${WIDGET_CLASS} ${className}`}>
+      <div className="px-4 pt-4">
+        <h2 className="font-heading text-base leading-snug font-medium">{title}</h2>
+      </div>
+      <div className="px-4 pt-4 pb-4">{children}</div>
+    </section>
+  );
+}
 
 function Tally({ title, data }: { title: string; data: Record<string, number> }) {
   const entries = Object.entries(data);
 
   return (
-    <Paper component="section" className="widget" sx={{ p: 2.5, height: '100%' }}>
-      <Typography variant="h2" sx={{ mb: 1.5 }}>{title}</Typography>
-      {entries.length === 0 && (
-        <Typography variant="body2" color="text.secondary">No data</Typography>
-      )}
-      <Stack component="ul" divider={<Box sx={{ borderBottom: '1px solid', borderColor: 'divider' }} />} sx={{ listStyle: 'none', m: 0, p: 0 }}>
+    <Widget title={title} className="h-full">
+      {entries.length === 0 && <p className="text-sm text-muted-foreground">No data</p>}
+      <ul className="m-0 flex list-none flex-col p-0">
         {entries.map(([key, count]) => (
-          <Stack
-            component="li"
+          <li
             key={key}
-            direction="row"
-            sx={{ alignItems: 'center', justifyContent: 'space-between', py: 0.75 }}
+            className="flex items-center justify-between border-b border-border py-2 text-sm last:border-b-0"
           >
-            <Typography variant="body2">
+            <span>
               {STATUS_LABELS[key as IssueStatus] ?? TYPE_LABELS[key as keyof typeof TYPE_LABELS] ?? key}
-            </Typography>
-            <Typography variant="body2" color="text.secondary">{count}</Typography>
-          </Stack>
+            </span>
+            <span className="text-muted-foreground">{count}</span>
+          </li>
         ))}
-      </Stack>
-    </Paper>
+      </ul>
+    </Widget>
   );
 }
 
@@ -63,19 +76,27 @@ export function DashboardPage() {
 
   if (isLoading) {
     return (
-      <Box component="main" sx={{ p: 3 }}>
-        <CircularProgress size={28} />
-      </Box>
+      <main className="p-6">
+        <Skeleton className="mb-4 h-9 w-48" />
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <Skeleton className="h-24" />
+          <Skeleton className="h-24" />
+          <Skeleton className="h-24" />
+          <Skeleton className="h-24" />
+        </div>
+      </main>
     );
   }
 
   if (error || !data) {
     return (
-      <Box component="main" sx={{ p: 3 }}>
-        <Alert severity="warning">
-          The dashboard is available to project managers and administrators.
+      <main className="p-6">
+        <Alert>
+          <AlertDescription>
+            The dashboard is available to project managers and administrators.
+          </AlertDescription>
         </Alert>
-      </Box>
+      </main>
     );
   }
 
@@ -89,21 +110,16 @@ export function DashboardPage() {
   ];
 
   return (
-    <Box component="main" sx={{ p: 3 }}>
-      <Stack
-        direction={{ xs: 'column', md: 'row' }}
-        spacing={2}
-        sx={{ alignItems: { md: 'center' }, justifyContent: 'space-between', mb: 3 }}
-      >
-        <Typography variant="h1">Dashboard</Typography>
+    <main className="p-6">
+      <div className="mb-6 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+        <h1 className="text-2xl font-semibold">Dashboard</h1>
 
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-          <FormControl size="small" sx={{ minWidth: 150 }}>
-            <InputLabel shrink htmlFor="dash-project">Project</InputLabel>
-            <Select
-              native
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <div className="flex flex-col gap-1.5 sm:w-40">
+            <Label htmlFor="dash-project">Project</Label>
+            <select
               id="dash-project"
-              label="Project"
+              className={SELECT_CLASS}
               value={project}
               onChange={(e) => setProject(e.target.value)}
             >
@@ -111,15 +127,14 @@ export function DashboardPage() {
               {data.activeProjects.map((p) => (
                 <option key={p.key} value={p.key}>{p.key}</option>
               ))}
-            </Select>
-          </FormControl>
+            </select>
+          </div>
 
-          <FormControl size="small" sx={{ minWidth: 150 }}>
-            <InputLabel shrink htmlFor="dash-type">Type</InputLabel>
-            <Select
-              native
+          <div className="flex flex-col gap-1.5 sm:w-40">
+            <Label htmlFor="dash-type">Type</Label>
+            <select
               id="dash-type"
-              label="Type"
+              className={SELECT_CLASS}
               value={type}
               onChange={(e) => setType(e.target.value)}
             >
@@ -127,135 +142,123 @@ export function DashboardPage() {
               {Object.entries(TYPE_LABELS).map(([value, label]) => (
                 <option key={value} value={value}>{label}</option>
               ))}
-            </Select>
-          </FormControl>
+            </select>
+          </div>
 
-          <FormControl size="small" sx={{ minWidth: 150 }}>
-            <InputLabel shrink htmlFor="dash-member">Member</InputLabel>
-            <Select
-              native
+          <div className="flex flex-col gap-1.5 sm:w-40">
+            <Label htmlFor="dash-member">Member</Label>
+            <select
               id="dash-member"
-              label="Member"
+              className={SELECT_CLASS}
               value={member}
               onChange={(e) => setMember(e.target.value)}
             >
               <option value="">Everyone</option>
               <option value="me">Assigned to me</option>
-            </Select>
-          </FormControl>
-        </Stack>
-      </Stack>
+            </select>
+          </div>
+        </div>
+      </div>
 
-      <Grid container spacing={2} sx={{ mb: 3 }}>
+      <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
         {stats.map((stat) => (
-          <Grid key={stat.label} size={{ xs: 12, sm: 6, md: 3 }}>
-            <Paper sx={{ p: 2.5 }}>
-              <Typography variant="h1" sx={{ mb: 0.25 }}>{stat.value}</Typography>
-              <Typography variant="subtitle2" color="text.secondary" sx={{ textTransform: 'uppercase' }}>
+          <Card key={stat.label}>
+            <CardContent>
+              <p className="text-3xl font-semibold tabular-nums">{stat.value}</p>
+              <p className="text-xs font-bold tracking-wide text-muted-foreground uppercase">
                 {stat.label}
-              </Typography>
-            </Paper>
-          </Grid>
+              </p>
+            </CardContent>
+          </Card>
         ))}
-      </Grid>
+      </div>
 
-      <Grid container spacing={2} sx={{ mb: 3 }}>
-        <Grid size={{ xs: 12, sm: 6, md: 4 }}><Tally title="Issues by project" data={Object.fromEntries(data.issuesByProject.map((p) => [p.key, p.count]))} /></Grid>
-        <Grid size={{ xs: 12, sm: 6, md: 4 }}><Tally title="Issues by type" data={data.issuesByType} /></Grid>
-        <Grid size={{ xs: 12, sm: 6, md: 4 }}><Tally title="Issues by priority" data={data.issuesByPriority} /></Grid>
-        <Grid size={{ xs: 12, sm: 6, md: 4 }}><Tally title="Issues by status" data={data.issuesByStatus} /></Grid>
-        <Grid size={{ xs: 12, sm: 6, md: 4 }}><Tally title="Bugs by severity" data={data.bugsBySeverity} /></Grid>
-        <Grid size={{ xs: 12, sm: 6, md: 4 }}><Tally title="Bugs by status" data={data.bugsByStatus} /></Grid>
-      </Grid>
+      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <Tally title="Issues by project" data={Object.fromEntries(data.issuesByProject.map((p) => [p.key, p.count]))} />
+        <Tally title="Issues by type" data={data.issuesByType} />
+        <Tally title="Issues by priority" data={data.issuesByPriority} />
+        <Tally title="Issues by status" data={data.issuesByStatus} />
+        <Tally title="Bugs by severity" data={data.bugsBySeverity} />
+        <Tally title="Bugs by status" data={data.bugsByStatus} />
+      </div>
 
-      <Paper component="section" className="widget" sx={{ mb: 2, p: 2.5 }}>
-        <Typography variant="h2" sx={{ mb: 2 }}>Active sprint progress</Typography>
-        {data.activeSprintProgress.length === 0 && (
-          <Typography variant="body2" color="text.secondary">No active sprints</Typography>
-        )}
-        <Stack spacing={1.5}>
+      <Widget title="Active sprint progress" className="mb-4">
+        <div className="flex flex-col gap-4">
+          {data.activeSprintProgress.length === 0 && (
+            <p className="text-sm text-muted-foreground">No active sprints</p>
+          )}
           {data.activeSprintProgress.map((sprint) => {
-            const percent = sprint.totalPoints > 0 ? Math.round((sprint.completedPoints / sprint.totalPoints) * 100) : 0;
+            const percent =
+              sprint.totalPoints > 0 ? Math.round((sprint.completedPoints / sprint.totalPoints) * 100) : 0;
             return (
-              <Box key={sprint.sprintId}>
-                <Stack direction="row" sx={{ justifyContent: 'space-between', mb: 0.5 }}>
-                  <Typography variant="body2">{sprint.name}</Typography>
-                  <Typography variant="body2" color="text.secondary">
+              <div key={sprint.sprintId}>
+                <div className="mb-1.5 flex justify-between text-sm">
+                  <span>{sprint.name}</span>
+                  <span className="text-muted-foreground">
                     {sprint.completedPoints}/{sprint.totalPoints}
-                  </Typography>
-                </Stack>
-                <LinearProgress
-                  variant="determinate"
-                  value={percent}
-                  aria-label={`${sprint.name} progress`}
-                  sx={{ borderRadius: 1, height: 8 }}
-                />
-              </Box>
+                  </span>
+                </div>
+                <Progress value={percent} aria-label={`${sprint.name} progress`} />
+              </div>
             );
           })}
-        </Stack>
-      </Paper>
+        </div>
+      </Widget>
 
-      <Paper component="section" className="widget" sx={{ mb: 2, p: 2.5 }}>
-        <Typography variant="h2" sx={{ mb: 2 }}>Sprint completion history</Typography>
-        {data.sprintHistory.length === 0 && (
-          <Typography variant="body2" color="text.secondary">No closed sprints</Typography>
-        )}
-        <Stack spacing={1.5}>
+      <Widget title="Sprint completion history" className="mb-4">
+        <div className="flex flex-col gap-4">
+          {data.sprintHistory.length === 0 && (
+            <p className="text-sm text-muted-foreground">No closed sprints</p>
+          )}
           {data.sprintHistory.map((sprint) => (
-            <Box key={sprint.sprintId}>
-              <Stack direction="row" sx={{ justifyContent: 'space-between', mb: 0.5 }}>
-                <Typography variant="body2">{sprint.name}</Typography>
-                <Typography variant="body2" color="text.secondary">{sprint.completionPercent}%</Typography>
-              </Stack>
-              <LinearProgress
-                variant="determinate"
+            <div key={sprint.sprintId}>
+              <div className="mb-1.5 flex justify-between text-sm">
+                <span>{sprint.name}</span>
+                <span className="text-muted-foreground">{sprint.completionPercent}%</span>
+              </div>
+              <Progress
                 value={Math.round((sprint.committedPoints / maxHistory) * 100)}
                 aria-label={`${sprint.name} committed points`}
-                sx={{ borderRadius: 1, height: 8 }}
               />
-            </Box>
+            </div>
           ))}
-        </Stack>
-      </Paper>
+        </div>
+      </Widget>
 
-      <Paper component="section" className="widget" sx={{ p: 2.5 }}>
-        <Typography variant="h2" sx={{ mb: 2 }}>Workload per member</Typography>
-        <TableContainer>
-          <Table className="backlog">
-            <TableHead>
-              <TableRow>
-                <TableCell>Member</TableCell>
-                <TableCell>Open issues</TableCell>
-                <TableCell>Open points</TableCell>
-                <TableCell>By status</TableCell>
+      <Widget title="Workload per member">
+        <Table className="backlog">
+          <TableHeader>
+            <TableRow>
+              <TableHead>Member</TableHead>
+              <TableHead>Open issues</TableHead>
+              <TableHead>Open points</TableHead>
+              <TableHead>By status</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {data.workload.members.map((row) => (
+              <TableRow key={row.user.id}>
+                <TableCell>{row.user.fullName}</TableCell>
+                <TableCell>{row.openIssues}</TableCell>
+                <TableCell>{row.openPoints}</TableCell>
+                <TableCell className="text-muted-foreground">
+                  {Object.entries(row.byStatus)
+                    .map(([status, count]) => `${STATUS_LABELS[status as IssueStatus] ?? status}: ${count}`)
+                    .join(', ') || '—'}
+                </TableCell>
               </TableRow>
-            </TableHead>
-            <TableBody>
-              {data.workload.members.map((row) => (
-                <TableRow key={row.user.id} hover>
-                  <TableCell>{row.user.fullName}</TableCell>
-                  <TableCell>{row.openIssues}</TableCell>
-                  <TableCell>{row.openPoints}</TableCell>
-                  <TableCell>
-                    {Object.entries(row.byStatus)
-                      .map(([status, count]) => `${STATUS_LABELS[status as IssueStatus] ?? status}: ${count}`)
-                      .join(', ') || '—'}
-                  </TableCell>
-                </TableRow>
-              ))}
-              {data.workload.unassigned.openIssues > 0 && (
-                <TableRow hover>
-                  <TableCell>Unassigned</TableCell>
-                  <TableCell>{data.workload.unassigned.openIssues}</TableCell>
-                  <TableCell>{data.workload.unassigned.openPoints}</TableCell>
-                  <TableCell>—</TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </TableContainer>
-      </Paper>
-    </Box>
+            ))}
+            {data.workload.unassigned.openIssues > 0 && (
+              <TableRow>
+                <TableCell>Unassigned</TableCell>
+                <TableCell>{data.workload.unassigned.openIssues}</TableCell>
+                <TableCell>{data.workload.unassigned.openPoints}</TableCell>
+                <TableCell className="text-muted-foreground">—</TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
+      </Widget>
+    </main>
   );
 }

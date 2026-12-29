@@ -1,8 +1,12 @@
-import { Alert, Box, Button, Paper, Stack, TextField, Typography } from '@mui/material';
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ApiError, apiRequest } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { Alert, AlertDescription } from '../components/ui/alert';
+import { Button } from '../components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
+import { Input } from '../components/ui/input';
+import { Label } from '../components/ui/label';
 
 export function ChangePasswordPage() {
   const { user, clearMustResetPw } = useAuth();
@@ -32,51 +36,57 @@ export function ChangePasswordPage() {
   }
 
   return (
-    <Box component="main" sx={{ maxWidth: 460, mx: 'auto', p: 3 }}>
-      <Paper sx={{ p: 4 }}>
-        <Typography variant="h1" sx={{ mb: 1 }}>Set a new password</Typography>
-        {user?.mustResetPw && (
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            Your account still uses a temporary password.
-          </Typography>
-        )}
+    <main className="mx-auto w-full max-w-md p-6">
+      <Card>
+        <CardHeader>
+          <CardTitle>Set a new password</CardTitle>
+          {user?.mustResetPw && (
+            <CardDescription>Your account still uses a temporary password.</CardDescription>
+          )}
+        </CardHeader>
 
-        <Stack component="form" spacing={2} onSubmit={handleSubmit}>
-          <TextField
-            id="current-password"
-            label="Current password"
-            type="password"
-            autoComplete="current-password"
-            required
-            fullWidth
-            value={currentPassword}
-            onChange={(e) => setCurrentPassword(e.target.value)}
-          />
+        <CardContent>
+          <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="current-password">Current password</Label>
+              <Input
+                id="current-password"
+                type="password"
+                autoComplete="current-password"
+                required
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+              />
+            </div>
 
-          <Box>
-            <TextField
-              id="new-password"
-              label="New password"
-              type="password"
-              autoComplete="new-password"
-              required
-              fullWidth
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              slotProps={{ htmlInput: { minLength: 8, maxLength: 64 } }}
-            />
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-              8-64 characters, with at least one letter and one digit.
-            </Typography>
-          </Box>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="new-password">New password</Label>
+              <Input
+                id="new-password"
+                type="password"
+                autoComplete="new-password"
+                required
+                maxLength={64}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">
+                8-64 characters, with at least one letter and one digit.
+              </p>
+            </div>
 
-          {error && <Alert severity="error">{error}</Alert>}
+            {error && (
+              <Alert variant="destructive">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
 
-          <Button type="submit" size="large" disabled={pending}>
-            {pending ? 'Saving…' : 'Save password'}
-          </Button>
-        </Stack>
-      </Paper>
-    </Box>
+            <Button type="submit" size="lg" disabled={pending}>
+              {pending ? 'Saving…' : 'Save password'}
+            </Button>
+          </form>
+        </CardContent>
+      </Card>
+    </main>
   );
 }

@@ -1,21 +1,13 @@
-import VisibilityIcon from '@mui/icons-material/Visibility';
-import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
-import {
-  Alert,
-  Box,
-  Button,
-  IconButton,
-  InputAdornment,
-  Link as MuiLink,
-  Paper,
-  Stack,
-  TextField,
-  Typography,
-} from '@mui/material';
+import { Eye, EyeOff } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { ApiError } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { Alert, AlertDescription } from '../components/ui/alert';
+import { Button } from '../components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
+import { Input } from '../components/ui/input';
+import { Label } from '../components/ui/label';
 
 function passwordProblem(password: string): string | null {
   if (password.length < 8 || password.length > 64) return 'Password must be 8-64 characters long.';
@@ -57,100 +49,92 @@ export function RegisterPage() {
   }
 
   return (
-    <Box
-      component="main"
-      sx={{
-        alignItems: 'center',
-        bgcolor: 'background.default',
-        display: 'flex',
-        justifyContent: 'center',
-        minHeight: '100vh',
-        p: 2,
-      }}
-    >
-      <Paper sx={{ maxWidth: 440, p: 4, width: '100%' }}>
-        <Typography variant="h1" sx={{ mb: 0.5, textAlign: 'center' }}>
-          Create your account
-        </Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 3, textAlign: 'center' }}>
-          You will join as a team member.
-        </Typography>
+    <main className="flex min-h-screen items-center justify-center bg-background p-4">
+      <Card className="w-full max-w-sm">
+        <CardHeader className="text-center">
+          <CardTitle className="text-2xl">Create your account</CardTitle>
+          <CardDescription>You will join as a team member.</CardDescription>
+        </CardHeader>
 
-        <Stack component="form" spacing={2} onSubmit={handleSubmit}>
-          <TextField
-            id="full-name"
-            name="fullName"
-            label="Full name"
-            autoComplete="name"
-            required
-            fullWidth
-            value={fullName}
-            onChange={(e) => setFullName(e.target.value)}
-            slotProps={{ htmlInput: { maxLength: 120 } }}
-          />
+        <CardContent>
+          <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="full-name">Full name</Label>
+              <Input
+                id="full-name"
+                name="fullName"
+                autoComplete="name"
+                required
+                maxLength={120}
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+              />
+            </div>
 
-          <TextField
-            id="email"
-            name="email"
-            label="Email"
-            type="email"
-            autoComplete="email"
-            required
-            fullWidth
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-          />
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="email">Email</Label>
+              <Input
+                id="email"
+                name="email"
+                type="email"
+                autoComplete="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </div>
 
-          <Box>
-            <TextField
-              id="password"
-              name="password"
-              label="Password"
-              type={showPassword ? 'text' : 'password'}
-              autoComplete="new-password"
-              required
-              fullWidth
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              slotProps={{
-                htmlInput: { maxLength: 64 },
-                input: {
-                  endAdornment: (
-                    <InputAdornment position="end">
-                      <IconButton
-                        aria-label={showPassword ? 'Hide characters' : 'Show characters'}
-                        title={showPassword ? 'Hide characters' : 'Show characters'}
-                        edge="end"
-                        size="small"
-                        onClick={() => setShowPassword((value) => !value)}
-                        onMouseDown={(event) => event.preventDefault()}
-                      >
-                        {showPassword ? <VisibilityOffIcon /> : <VisibilityIcon />}
-                      </IconButton>
-                    </InputAdornment>
-                  ),
-                },
-              }}
-            />
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-              8-64 characters, with at least one letter and one digit.
-            </Typography>
-          </Box>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="password">Password</Label>
+              <div className="relative">
+                <Input
+                  id="password"
+                  name="password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  required
+                  maxLength={64}
+                  className="pr-10"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  className="absolute top-1/2 right-1 -translate-y-1/2"
+                  aria-label={showPassword ? 'Hide characters' : 'Show characters'}
+                  title={showPassword ? 'Hide characters' : 'Show characters'}
+                  onClick={() => setShowPassword((value) => !value)}
+                  onMouseDown={(event) => event.preventDefault()}
+                >
+                  {showPassword ? <EyeOff /> : <Eye />}
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                8-64 characters, with at least one letter and one digit.
+              </p>
+            </div>
 
-          {error && <Alert severity="error">{error}</Alert>}
+            {error && (
+              <Alert variant="destructive">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
 
-          <Button type="submit" size="large" fullWidth disabled={isLoading}>
-            {isLoading ? 'Creating account…' : 'Create account'}
-          </Button>
-        </Stack>
+            <Button type="submit" size="lg" className="w-full" disabled={isLoading}>
+              {isLoading ? 'Creating account…' : 'Create account'}
+            </Button>
+          </form>
 
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 3, textAlign: 'center' }}>
-          Already have an account?{' '}
-          <MuiLink component={RouterLink} to="/login" underline="hover">
-            Sign in
-          </MuiLink>
-        </Typography>
-      </Paper>
-    </Box>
+          <p className="mt-4 text-center text-sm text-muted-foreground">
+            Already have an account?{' '}
+            <RouterLink to="/login" className="font-medium text-primary hover:underline">
+              Sign in
+            </RouterLink>
+          </p>
+        </CardContent>
+      </Card>
+    </main>
   );
 }
