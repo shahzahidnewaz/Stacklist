@@ -77,6 +77,7 @@ export class VersionConflictError extends Error {
   constructor(
     readonly current: Issue,
     readonly changedSince: string[],
+    readonly attempted: Record<string, unknown>,
   ) {
     super('Someone else changed this issue first.');
     this.name = 'VersionConflictError';
@@ -102,7 +103,7 @@ export function useUpdateIssue(key: string) {
             'VERSION_CONFLICT'
         ) {
           const problem = (error as { problem: { issue: Issue; changedSince?: string[] } }).problem;
-          throw new VersionConflictError(problem.issue, problem.changedSince ?? []);
+          throw new VersionConflictError(problem.issue, problem.changedSince ?? [], body);
         }
         throw error;
       }

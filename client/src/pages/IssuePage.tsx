@@ -37,6 +37,7 @@ export function IssuePage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingBody, setEditingBody] = useState('');
   const [conflict, setConflict] = useState<string | null>(null);
+  const [reapply, setReapply] = useState<{ body: Record<string, unknown>; version: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [titleDraft, setTitleDraft] = useState<string | null>(null);
 
@@ -85,17 +86,32 @@ export function IssuePage() {
       if (caught instanceof VersionConflictError) {
         setConflict(
           `Someone else changed ${caught.changedSince.join(', ') || 'this issue'} first. ` +
-            `Reload to see version ${caught.current.version}, then re-apply your change.`,
+            `It is now version ${caught.current.version}.`,
         );
+        setReapply({ body: caught.attempted, version: caught.current.version });
+        void issueQuery.refetch();
         return;
       }
       setError(caught instanceof ApiError ? (caught.problem.detail ?? caught.problem.title) : 'The update failed.');
     }
   }
 
+  async function reapplyChange() {
+    if (!reapply) return;
+    setError(null);
+    setConflict(null);
+    try {
+      await update.mutateAsync({ version: reapply.version, body: reapply.body });
+      setReapply(null);
+    } catch (caught) {
+      setError(caught instanceof ApiError ? (caught.problem.detail ?? caught.problem.title) : 'Re-applying failed.');
+    }
+  }
+
   async function changeStatus(to: string) {
     setError(null);
     setConflict(null);
+    setReapply(null);
     try {
       await transition.mutateAsync({ version: issue.version, to });
     } catch (caught) {
@@ -117,8 +133,15 @@ export function IssuePage() {
 
       {conflict && (
         <div role="alert" className="notice">
-          {conflict}{' '}
-          <button type="button" onClick={() => void issueQuery.refetch()}>Reload</button>
+          {conflict}
+          {reapply && (
+            <button type="button" onClick={() => void reapplyChange()}>
+              Re-apply my change
+            </button>
+          )}
+          <button type="button" onClick={() => { setConflict(null); setReapply(null); }}>
+            Dismiss
+          </button>
         </div>
       )}
       {error && <p role="alert" className="error">{error}</p>}

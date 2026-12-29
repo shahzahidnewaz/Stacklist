@@ -42,6 +42,7 @@ export function BoardPage() {
   const [type, setType] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
+  const [reapply, setReapply] = useState<{ key: string; to: IssueStatus; version: number } | null>(null);
 
   const filters: Record<string, string | undefined> = {};
   if (assignee) filters.assignee = assignee;
@@ -80,22 +81,41 @@ export function BoardPage() {
     setError(null);
 
     try {
-      await fetchTransition(card, to);
+      await fetchTransition(card, to, card.version);
+      setReapply(null);
     } catch (caught) {
-      setError(
-        caught instanceof ApiError
-          ? (caught.problem.detail ?? caught.problem.title)
-          : 'The card could not be moved.',
-      );
+      if (caught instanceof ApiError && caught.problem.code === 'VERSION_CONFLICT') {
+        const current = caught.problem.issue as { version: number } | undefined;
+        setError('Someone else moved this card first.');
+        setReapply({ key: card.key, to, version: current?.version ?? card.version + 1 });
+      } else {
+        setError(
+          caught instanceof ApiError
+            ? (caught.problem.detail ?? caught.problem.title)
+            : 'The card could not be moved.',
+        );
+      }
       void board.refetch();
     }
   }
 
-  async function fetchTransition(card: BoardCard, to: IssueStatus) {
+  async function reapplyMove() {
+    if (!reapply) return;
+    setError(null);
+    try {
+      await fetchTransition({ key: reapply.key } as BoardCard, reapply.to, reapply.version);
+      setReapply(null);
+    } catch (caught) {
+      setError(caught instanceof ApiError ? (caught.problem.detail ?? caught.problem.title) : 'Re-applying failed.');
+      void board.refetch();
+    }
+  }
+
+  async function fetchTransition(card: BoardCard, to: IssueStatus, version: number) {
     const { apiRequest } = await import('../api/client');
     return apiRequest(`/issues/${card.key}/transitions`, {
       method: 'POST',
-      headers: { 'If-Match': `"${card.version}"` },
+      headers: { 'If-Match': `"${version}"` },
       body: JSON.stringify({ to }),
     });
   }
@@ -133,7 +153,14 @@ export function BoardPage() {
         </div>
       </header>
 
-      {error && <p role="alert" className="error">{error}</p>}
+      {error && (
+        <div role="alert" className="notice">
+          {error}
+          {reapply && (
+            <button type="button" onClick={() => void reapplyMove()}>Re-apply my move</button>
+          )}
+        </div>
+      )}
 
       <div className="columns">
         {board.data.columns.map((column: BoardColumn) => (
