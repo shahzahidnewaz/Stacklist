@@ -186,11 +186,12 @@ The intended limit is 10 requests per minute per IP, in addition to the per-acco
 lockout. Only the per-account lockout is implemented. It is not blocked on any design
 decision — it needs rate-limiting middleware, which has not been built yet.
 
-### 4.3 k6 thresholds only cover the profile endpoint so far
+### 4.3 The k6 suite is not enforced in CI
 
-`tests/k6/issues.js` authenticates and exercises `/auth/me`, which works. It also tags
-the issue-list and search requests, but the CI performance job only runs when
-`K6_TARGET_URL` is set, so the latency thresholds are not yet enforced anywhere.
+`tests/k6/issues.js` runs against a live server and asserts the latency targets for the
+issue-list and search endpoints, alongside the profile endpoint. The CI performance job
+only runs on the nightly schedule and only when `K6_TARGET_URL` is set, so a pull
+request can regress latency without failing the build.
 
 ### 4.4 Optimistic locking conflicts are not re-applied automatically
 

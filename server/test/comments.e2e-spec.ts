@@ -2,7 +2,7 @@ import type { INestApplication } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
 import request from 'supertest';
-import { createTestApp } from './setup-app';
+import { createTestApp, resetLoginRateLimit } from './setup-app';
 
 describe('Comments, activity, links and reports', () => {
   let app: INestApplication;
@@ -72,6 +72,10 @@ describe('Comments, activity, links and reports', () => {
       .set(auth(manager))
       .send({ userId: member.id })
       .expect(201);
+  });
+
+  beforeEach(() => {
+    resetLoginRateLimit(app);
   });
 
   afterAll(async () => {

@@ -1,7 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import request from 'supertest';
-import { createTestApp } from './setup-app';
+import { createTestApp, resetLoginRateLimit } from './setup-app';
 
 describe('Auth', () => {
   let app: INestApplication;
@@ -15,6 +15,10 @@ describe('Auth', () => {
 
   beforeAll(async () => {
     app = await createTestApp();
+  });
+
+  beforeEach(() => {
+    resetLoginRateLimit(app);
   });
 
   afterAll(async () => {
@@ -211,6 +215,46 @@ describe('Auth', () => {
       .expect(200);
 
     expect(res.body.fullName).toBe('Renamed Person');
+  });
+
+  it('limits login requests per IP and returns Retry-After', async () => {
+    const { email } = await createUser();
+
+    const server = app.getHttpServer();
+    let limited: request.Response | null = null;
+
+    for (let i = 0; i < 12; i += 1) {
+      const res = await request(server).post('/api/v1/auth/login').send({ email, password: PASSWORD });
+      if (res.status === 429) {
+        limited = res;
+        break;
+      }
+    }
+
+    expect(limited).not.toBeNull();
+    expect(limited!.body.code).toBe('RATE_LIMITED');
+    expect(Number(limited!.headers['retry-after'])).toBeGreaterThan(0);
+  });
+
+  it('counts each address separately', async () => {
+    const { email } = await createUser();
+    const server = app.getHttpServer();
+
+    for (let i = 0; i < 12; i += 1) {
+      await request(server).post('/api/v1/auth/login').send({ email, password: PASSWORD });
+    }
+
+    const exhausted = await request(server)
+      .post('/api/v1/auth/login')
+      .send({ email, password: PASSWORD });
+    expect(exhausted.status).toBe(429);
+
+    const otherAddress = await request(server)
+      .post('/api/v1/auth/login')
+      .set('X-Forwarded-For', '203.0.113.9')
+      .send({ email, password: PASSWORD });
+
+    expect(otherAddress.status).toBe(200);
   });
 
   it('rejects a password change with the wrong current password', async () => {

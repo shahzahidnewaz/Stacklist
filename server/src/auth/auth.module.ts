@@ -6,6 +6,7 @@ import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { JwtStrategy } from './jwt.strategy';
 import { LoginLockoutService } from './login-lockout.service';
+import { LoginRateLimitService } from './login-rate-limit.service';
 import { PasswordService } from './password.service';
 import { TokenService } from './token.service';
 
@@ -22,7 +23,7 @@ import { TokenService } from './token.service';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy, PasswordService, TokenService, LoginLockoutService],
+  providers: [AuthService, JwtStrategy, PasswordService, TokenService, LoginLockoutService, LoginRateLimitService],
   exports: [AuthService, PasswordService, TokenService],
 })
 export class AuthModule {}

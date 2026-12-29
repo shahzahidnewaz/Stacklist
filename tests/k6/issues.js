@@ -50,17 +50,17 @@ export default function (data) {
   const me = http.get(`${BASE_URL}/auth/me`, { headers, tags: { endpoint: 'profile' } });
   check(me, { 'profile returned': (r) => r.status === 200 });
 
-  const issues = http.get(`${BASE_URL}/projects/ECOM/issues?page=1&size=25`, {
+  const issues = http.get(`${BASE_URL}/issues?project=ECOM&page=1&size=25`, {
     headers,
     tags: { endpoint: 'issues' },
   });
-  check(issues, { 'issue list reachable': (r) => [200, 404].includes(r.status) });
+  check(issues, { 'issue list returned': (r) => r.status === 200 });
 
-  const search = http.get(`${BASE_URL}/projects/ECOM/issues?search=registration`, {
+  const search = http.get(`${BASE_URL}/issues?project=ECOM&q=registration`, {
     headers,
     tags: { endpoint: 'search' },
   });
-  check(search, { 'search reachable': (r) => [200, 404].includes(r.status) });
+  check(search, { 'search returned': (r) => r.status === 200 });
 
   sleep(1);
 }

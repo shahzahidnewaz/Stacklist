@@ -67,6 +67,14 @@ export class EnvConfig {
   @Min(1)
   LOGIN_WINDOW_MINUTES = 15;
 
+  @IsInt()
+  @Min(1)
+  LOGIN_IP_MAX_REQUESTS = 10;
+
+  @IsInt()
+  @Min(1)
+  LOGIN_IP_WINDOW_SECONDS = 60;
+
   @IsBoolean()
   COOKIE_SECURE = false;
 }
@@ -81,6 +89,8 @@ export function validateEnv(raw: Record<string, unknown>): EnvConfig {
     ARGON2_PARALLELISM: toInt(raw.ARGON2_PARALLELISM, 1),
     LOGIN_MAX_FAILURES: toInt(raw.LOGIN_MAX_FAILURES, 5),
     LOGIN_WINDOW_MINUTES: toInt(raw.LOGIN_WINDOW_MINUTES, 15),
+    LOGIN_IP_MAX_REQUESTS: toInt(raw.LOGIN_IP_MAX_REQUESTS, 10),
+    LOGIN_IP_WINDOW_SECONDS: toInt(raw.LOGIN_IP_WINDOW_SECONDS, 60),
     COOKIE_SECURE: toBool(raw.COOKIE_SECURE, false),
   });
 

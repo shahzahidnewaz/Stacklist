@@ -2,7 +2,7 @@ import type { INestApplication } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
 import request from 'supertest';
-import { createTestApp } from './setup-app';
+import { createTestApp, resetLoginRateLimit } from './setup-app';
 
 describe('Projects', () => {
   let app: INestApplication;
@@ -58,6 +58,10 @@ describe('Projects', () => {
     member = await createUser('TEAM_MEMBER');
     outsider = await createUser('TEAM_MEMBER');
     admin = await createUser('ADMIN');
+  });
+
+  beforeEach(() => {
+    resetLoginRateLimit(app);
   });
 
   afterAll(async () => {

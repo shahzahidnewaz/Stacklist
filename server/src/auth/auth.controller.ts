@@ -17,6 +17,7 @@ import type { CookieOptions, Request, Response } from 'express';
 import { ConfigService } from '@nestjs/config';
 import { problems } from '../common/problem-details.exception';
 import { AuthService, type AuthResult } from './auth.service';
+import { LoginRateLimitService } from './login-rate-limit.service';
 
 function withoutRefreshToken(result: AuthResult): Omit<AuthResult, 'refreshToken'> {
   const { refreshToken, ...body } = result;
@@ -47,6 +48,7 @@ export class AuthController {
   constructor(
     private readonly auth: AuthService,
     private readonly config: ConfigService,
+    private readonly rateLimit: LoginRateLimitService,
   ) {}
 
   @Public()
@@ -55,11 +57,15 @@ export class AuthController {
   @ApiOperation({ summary: 'Sign in with email and password' })
   @ApiResponse({ status: 200, type: LoginResponse })
   @ApiResponse({ status: 401, description: 'INVALID_CREDENTIALS — same message for unknown email and wrong password' })
-  @ApiResponse({ status: 429, description: 'TEMPORARILY_LOCKED after 5 failures in 15 minutes' })
+  @ApiResponse({ status: 429, description: 'RATE_LIMITED per IP, or TEMPORARILY_LOCKED per account' })
   async login(
     @Body() dto: LoginDto,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<Omit<AuthResult, 'refreshToken'>> {
+    const { allowed, retryAfterSeconds } = this.rateLimit.consume(clientIp(req));
+    if (!allowed) throw problems.rateLimited(retryAfterSeconds);
+
     const result = await this.auth.login(dto);
     this.setRefreshCookie(res, result.refreshToken);
     return withoutRefreshToken(result);
@@ -185,6 +191,10 @@ export class AuthController {
   private clearRefreshCookie(res: Response): void {
     res.clearCookie(REFRESH_COOKIE, this.cookieOptions());
   }
+}
+
+function clientIp(req: Request): string {
+  return req.ip ?? req.socket?.remoteAddress ?? 'unknown';
 }
 
 function parseUserId(raw: string): bigint {
