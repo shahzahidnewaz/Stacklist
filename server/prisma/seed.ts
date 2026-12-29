@@ -376,8 +376,8 @@ async function main() {
     'shafiq@stacklist.local',
   ];
 
-  // Hasan verifies fixes on ECOM, so he carries the QA function there. Everyone else
-  // defaults to Developer.
+
+
   const qaByProject: Record<string, string[]> = {
     ECOM: ['hasan@stacklist.local'],
     HRMS: ['nila@stacklist.local'],

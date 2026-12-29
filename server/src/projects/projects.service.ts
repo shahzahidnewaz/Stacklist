@@ -181,7 +181,7 @@ export class ProjectsService {
     return this.toMemberResponse(updated);
   }
 
-  /** The caller's function in a project, used by workflow rules. */
+
   async memberFunction(projectId: bigint, userId: bigint): Promise<'DEVELOPER' | 'QA' | null> {
     const membership = await this.prisma.projectMember.findUnique({
       where: { projectId_userId: { projectId, userId } },

@@ -64,9 +64,13 @@ export function ProjectPage() {
           </h1>
           {project.data.description && <p className="description">{project.data.description}</p>}
         </div>
-        <button type="button" onClick={() => setOpen((value) => !value)}>
-          {open ? 'Cancel' : 'New issue'}
-        </button>
+        <div className="header-actions">
+          <Link to={`/projects/${key}/members`} className="button-link">Members</Link>
+          <Link to={`/projects/${key}/board`} className="button-link">Board</Link>
+          <button type="button" onClick={() => setOpen((value) => !value)}>
+            {open ? 'Cancel' : 'New issue'}
+          </button>
+        </div>
       </header>
 
       {open && (

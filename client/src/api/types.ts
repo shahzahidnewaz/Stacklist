@@ -13,11 +13,14 @@ export interface User {
   mustResetPw: boolean;
 }
 
+export type MemberFunction = 'DEVELOPER' | 'QA';
+
 export interface ProjectMember {
   id: string;
   email: string;
   fullName: string;
   role: string;
+  function: MemberFunction;
   addedAt: string;
 }
 

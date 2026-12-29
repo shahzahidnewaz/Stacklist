@@ -8,6 +8,7 @@ import { SprintsPage } from './pages/SprintsPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { SprintReportPage } from './pages/SprintReportPage';
 import { ChangePasswordPage } from './pages/ChangePasswordPage';
+import { MembersPage } from './pages/MembersPage';
 import { RequireAuth } from './auth/RequireAuth';
 
 export function App() {
@@ -59,6 +60,14 @@ export function App() {
         element={
           <RequireAuth>
             <IssuePage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/projects/:key/members"
+        element={
+          <RequireAuth>
+            <MembersPage />
           </RequireAuth>
         }
       />

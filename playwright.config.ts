@@ -29,8 +29,8 @@ export default defineConfig({
       timeout: 120_000,
     },
     {
-      // The suite signs in far more than the 10-per-minute production limit allows,
-      // so the API under test runs with a raised per-IP limit.
+
+
       command: 'npm run start -w server',
       url: 'http://localhost:3000/api/v1/health',
       reuseExistingServer: !process.env.CI,

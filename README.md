@@ -10,7 +10,7 @@ is implemented and verified.
 | PostgreSQL 16 schema | done, verified against a live database |
 | Seed data | done, deterministic, self-checking |
 | Auth | done, including enforced first-login password reset |
-| Projects and membership | done |
+| Projects, membership, and the Developer/QA member function | done |
 | Issues: create, edit, workflow, backlog ranking, search | done |
 | Sprints: plan, start, close, scope change, history | done |
 | Board: four columns, drag and drop, filters, 5-second refresh | done |
@@ -99,6 +99,14 @@ npm run test:unit -w server      # 18 unit tests
 npm run test:e2e  -w server      # 134 API tests against real PostgreSQL
 npm run test:e2e                 # 15 Playwright browser tests
 npm run test:k6                  # needs k6 installed
+
+For a performance run that matches the stated data scale, generate the fixture first:
+
+```bash
+cd server && npx tsx prisma/seed-scale.ts && cd ..
+NODE_ENV=production npm run start -w server   # the dev log level skews the figures
+K6_SPRINT_ID=<id> npm run test:k6
+```
 ```
 
 From `server/`, `npx tsx prisma/verify-schema.ts` asserts the constraints Prisma cannot
@@ -124,6 +132,7 @@ server/
   src/activity/                 append-only change history
   src/links/                    bug-to-story links
   src/reports/                  burndown, sprint report, dashboard, workload
+  prisma/seed-scale.ts          ten projects of 1,000 issues for performance runs
   src/health/                   /health, /ready
   scripts/postgres.mjs          local PostgreSQL 16 without Docker
 client/

@@ -384,10 +384,7 @@ export class IssuesService {
     if (!ALLOWED_POINTS.includes(points)) throw problems.invalidPoints(points);
   }
 
-  /**
-   * Managers and admins may assign anyone. A team member may only assign themselves, so
-   * they can pick up work but cannot hand it to someone else.
-   */
+
   private async resolveAssignee(
     project: ProjectWithMembers,
     assigneeId: string | undefined,

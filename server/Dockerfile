@@ -8,8 +8,6 @@ COPY client/package.json ./client/
 RUN npm ci --no-audit --no-fund
 
 COPY server ./server
-# Generated here for the TypeScript types the build needs; the runtime stage regenerates
-# it so the engine binary matches the runtime image's OpenSSL.
 RUN npm run db:generate -w server && npm run build -w server
 
 FROM node:22-slim AS runtime
@@ -29,9 +27,6 @@ RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 COPY --from=build /app/server/dist ./server/dist
 COPY --from=build /app/server/prisma ./server/prisma
 
-# The query engine must be generated inside the runtime image: Prisma picks the binary
-# for the OpenSSL version present at generate time, and copying one built elsewhere
-# fails with "could not locate the Query Engine for runtime debian-openssl-3.0.x".
 RUN npx --yes prisma@5.22.0 generate --schema server/prisma/schema.prisma
 
 USER node

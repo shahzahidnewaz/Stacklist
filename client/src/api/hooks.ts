@@ -300,3 +300,19 @@ export function useDashboard(filters: Record<string, string | undefined>) {
     queryFn: () => apiRequest<Dashboard>(`/dashboard${query ? `?${query}` : ''}`),
   });
 }
+
+export function useUpdateMemberFunction(projectKey: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ userId, memberFunction }: { userId: string; memberFunction: string }) =>
+      apiRequest(`/projects/${projectKey}/members/${userId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ function: memberFunction }),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['project', projectKey] });
+      void queryClient.invalidateQueries({ queryKey: ['projects'] });
+    },
+  });
+}
