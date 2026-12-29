@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { problems } from '../common/problem-details.exception';
 import { PrismaService } from '../prisma/prisma.module';
 import type { AuthenticatedUser } from '../auth/jwt-auth.guard';
-import type { AddMemberDto, CreateProjectDto, UpdateProjectDto } from './dto/project.dto';
+import type { AddMemberDto, CreateProjectDto, UpdateMemberDto, UpdateProjectDto } from './dto/project.dto';
 
 const KEY_PATTERN = /^[A-Z]{2,10}$/;
 
@@ -139,17 +139,55 @@ export class ProjectsService {
     const user = await this.prisma.user.findUnique({ where: { id: this.parseId(dto.userId) } });
     if (!user || !user.isActive) throw problems.notFound('No active user with that id.');
 
+    const memberFunction = dto.function ?? 'DEVELOPER';
+
     const already = await this.prisma.projectMember.findUnique({
       where: { projectId_userId: { projectId: project.id, userId: user.id } },
     });
-    if (already) return this.toMemberResponse({ user, addedAt: already.addedAt });
+
+    if (already) {
+      const updated = await this.prisma.projectMember.update({
+        where: { projectId_userId: { projectId: project.id, userId: user.id } },
+        data: { function: memberFunction },
+        include: { user: true },
+      });
+      return this.toMemberResponse(updated);
+    }
 
     const created = await this.prisma.projectMember.create({
-      data: { projectId: project.id, userId: user.id },
+      data: { projectId: project.id, userId: user.id, function: memberFunction },
       include: { user: true },
     });
 
     return this.toMemberResponse(created);
+  }
+
+  async updateMember(key: string, actor: AuthenticatedUser, targetUserId: string, dto: UpdateMemberDto) {
+    const project = await this.requireMembership(key, actor);
+    this.assertCanManage(actor);
+
+    const userId = this.parseId(targetUserId);
+    const membership = await this.prisma.projectMember.findUnique({
+      where: { projectId_userId: { projectId: project.id, userId } },
+    });
+    if (!membership) throw problems.notFound('That user is not a member of this project.');
+
+    const updated = await this.prisma.projectMember.update({
+      where: { projectId_userId: { projectId: project.id, userId } },
+      data: { function: dto.function },
+      include: { user: true },
+    });
+
+    return this.toMemberResponse(updated);
+  }
+
+  /** The caller's function in a project, used by workflow rules. */
+  async memberFunction(projectId: bigint, userId: bigint): Promise<'DEVELOPER' | 'QA' | null> {
+    const membership = await this.prisma.projectMember.findUnique({
+      where: { projectId_userId: { projectId, userId } },
+      select: { function: true },
+    });
+    return membership?.function ?? null;
   }
 
   async removeMember(key: string, actor: AuthenticatedUser, targetUserId: string) {
@@ -226,6 +264,7 @@ export class ProjectsService {
 
   private toMemberResponse(member: {
     user: { id: bigint; email: string; fullName: string; role: string };
+    function?: 'DEVELOPER' | 'QA';
     addedAt: Date;
   }) {
     return {
@@ -233,6 +272,7 @@ export class ProjectsService {
       email: member.user.email,
       fullName: member.user.fullName,
       role: member.user.role,
+      function: member.function ?? 'DEVELOPER',
       addedAt: member.addedAt.toISOString(),
     };
   }
@@ -252,6 +292,7 @@ export class ProjectsService {
     manager: { id: bigint; email: string; fullName: string; role: string };
     members: {
       user: { id: bigint; email: string; fullName: string; role: string };
+      function?: 'DEVELOPER' | 'QA';
       addedAt: Date;
     }[];
   }) {

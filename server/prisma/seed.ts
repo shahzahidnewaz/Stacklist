@@ -376,10 +376,25 @@ async function main() {
     'shafiq@stacklist.local',
   ];
 
+  // Hasan verifies fixes on ECOM, so he carries the QA function there. Everyone else
+  // defaults to Developer.
+  const qaByProject: Record<string, string[]> = {
+    ECOM: ['hasan@stacklist.local'],
+    HRMS: ['nila@stacklist.local'],
+  };
+
   await prisma.projectMember.createMany({
     data: [
-      ...ecomMembers.map((email) => ({ projectId: ecom.id, userId: userId(email) })),
-      ...hrmsMembers.map((email) => ({ projectId: hrms.id, userId: userId(email) })),
+      ...ecomMembers.map((email) => ({
+        projectId: ecom.id,
+        userId: userId(email),
+        function: qaByProject.ECOM.includes(email) ? ('QA' as const) : ('DEVELOPER' as const),
+      })),
+      ...hrmsMembers.map((email) => ({
+        projectId: hrms.id,
+        userId: userId(email),
+        function: qaByProject.HRMS.includes(email) ? ('QA' as const) : ('DEVELOPER' as const),
+      })),
     ],
   });
 

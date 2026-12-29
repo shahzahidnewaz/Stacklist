@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsBoolean, IsDateString, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import { MemberFunction } from '@prisma/client';
+import { IsBoolean, IsDateString, IsEnum, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { ToBoolean, ToInt } from '../../common/transforms';
 
 export class CreateProjectDto {
@@ -74,6 +75,17 @@ export class AddMemberDto {
   @ApiProperty({ example: '4', description: 'User id, as returned by the user endpoints.' })
   @IsString()
   userId!: string;
+
+  @ApiProperty({ enum: MemberFunction, required: false, default: MemberFunction.DEVELOPER })
+  @IsOptional()
+  @IsEnum(MemberFunction)
+  function?: MemberFunction;
+}
+
+export class UpdateMemberDto {
+  @ApiProperty({ enum: MemberFunction })
+  @IsEnum(MemberFunction)
+  function!: MemberFunction;
 }
 
 export class ListProjectsQueryDto {
@@ -104,6 +116,7 @@ export class ProjectMemberResponse {
   @ApiProperty() email!: string;
   @ApiProperty() fullName!: string;
   @ApiProperty() role!: string;
+  @ApiProperty({ enum: MemberFunction }) function!: MemberFunction;
   @ApiProperty() addedAt!: string;
 }
 

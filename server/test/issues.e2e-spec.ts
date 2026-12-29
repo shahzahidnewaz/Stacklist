@@ -15,6 +15,7 @@ describe('Issues', () => {
   const createdKeys: string[] = [];
   let manager: { id: string; token: string };
   let member: { id: string; token: string };
+  let qa: { id: string; token: string };
   let other: { id: string; token: string };
   let projectKey: string;
 
@@ -56,6 +57,7 @@ describe('Issues', () => {
 
     manager = await createUser('PROJECT_MANAGER');
     member = await createUser('TEAM_MEMBER');
+    qa = await createUser('TEAM_MEMBER');
     other = await createUser('TEAM_MEMBER');
 
     projectKey = uniqueKey();
@@ -76,6 +78,12 @@ describe('Issues', () => {
       .post(`/api/v1/projects/${projectKey}/members`)
       .set(auth(manager))
       .send({ userId: member.id })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectKey}/members`)
+      .set(auth(manager))
+      .send({ userId: qa.id, function: 'QA' })
       .expect(201);
   });
 
@@ -219,6 +227,44 @@ describe('Issues', () => {
       expect(issue.assignee.id).toBe(member.id);
     });
 
+    it('lets a team member assign themselves', async () => {
+      const issue = await request(app.getHttpServer())
+        .post(`/api/v1/projects/${projectKey}/issues`)
+        .set(auth(member))
+        .send({ type: 'TASK', title: 'Pick up', assigneeId: member.id })
+        .expect(201);
+
+      expect(issue.body.assignee.id).toBe(member.id);
+    });
+
+    it('refuses to let a team member assign someone else', async () => {
+      const res = await request(app.getHttpServer())
+        .post(`/api/v1/projects/${projectKey}/issues`)
+        .set(auth(member))
+        .send({ type: 'TASK', title: 'Hand off', assigneeId: manager.id })
+        .expect(403);
+
+      expect(res.body.code).toBe('FORBIDDEN_ROLE');
+    });
+
+    it('lets a manager assign anyone', async () => {
+      const issue = await createIssue({ title: 'Manager assigns', assigneeId: member.id });
+      expect(issue.assignee.id).toBe(member.id);
+    });
+
+    it('refuses to let a team member reassign an issue to someone else', async () => {
+      const issue = await createIssue({ title: 'Owned by member', assigneeId: member.id });
+
+      const res = await request(app.getHttpServer())
+        .patch(`/api/v1/issues/${issue.key}`)
+        .set(auth(member))
+        .set('If-Match', `"${issue.version}"`)
+        .send({ assigneeId: manager.id })
+        .expect(403);
+
+      expect(res.body.code).toBe('FORBIDDEN_ROLE');
+    });
+
     it('rejects a non-member with ASSIGNEE_NOT_MEMBER', async () => {
       const res = await request(app.getHttpServer())
         .post(`/api/v1/projects/${projectKey}/issues`)
@@ -332,7 +378,7 @@ describe('Issues', () => {
       for (const status of ['IN_PROGRESS', 'IN_REVIEW', 'DONE']) {
         const res = await request(app.getHttpServer())
           .post(`/api/v1/issues/${issue.key}/transitions`)
-          .set(auth(member))
+          .set(auth(status === 'DONE' ? qa : member))
           .set('If-Match', `"${version}"`)
           .send({ to: status })
           .expect(200);
@@ -345,6 +391,59 @@ describe('Issues', () => {
         .set(auth(manager))
         .expect(200);
       expect(final.body.doneAt).not.toBeNull();
+    });
+
+    it('refuses to let a Developer verify or send back from In Review', async () => {
+      const issue = await createIssue({ title: 'Not for developers to verify' });
+      let version = issue.version;
+
+      for (const status of ['IN_PROGRESS', 'IN_REVIEW']) {
+        const res = await request(app.getHttpServer())
+          .post(`/api/v1/issues/${issue.key}/transitions`)
+          .set(auth(member))
+          .set('If-Match', `"${version}"`)
+          .send({ to: status })
+          .expect(200);
+        version = res.body.version;
+      }
+
+      const verify = await request(app.getHttpServer())
+        .post(`/api/v1/issues/${issue.key}/transitions`)
+        .set(auth(member))
+        .set('If-Match', `"${version}"`)
+        .send({ to: 'DONE' })
+        .expect(403);
+      expect(verify.body.code).toBe('FORBIDDEN_ROLE');
+
+      const sendBack = await request(app.getHttpServer())
+        .post(`/api/v1/issues/${issue.key}/transitions`)
+        .set(auth(member))
+        .set('If-Match', `"${version}"`)
+        .send({ to: 'IN_PROGRESS' })
+        .expect(403);
+      expect(sendBack.body.code).toBe('FORBIDDEN_ROLE');
+    });
+
+    it('lets a manager verify from In Review regardless of function', async () => {
+      const issue = await createIssue({ title: 'Manager verifies' });
+      let version = issue.version;
+
+      for (const status of ['IN_PROGRESS', 'IN_REVIEW']) {
+        const res = await request(app.getHttpServer())
+          .post(`/api/v1/issues/${issue.key}/transitions`)
+          .set(auth(member))
+          .set('If-Match', `"${version}"`)
+          .send({ to: status })
+          .expect(200);
+        version = res.body.version;
+      }
+
+      await request(app.getHttpServer())
+        .post(`/api/v1/issues/${issue.key}/transitions`)
+        .set(auth(manager))
+        .set('If-Match', `"${version}"`)
+        .send({ to: 'DONE' })
+        .expect(200);
     });
 
     it('rejects a jump from To Do straight to Done', async () => {
@@ -362,7 +461,7 @@ describe('Issues', () => {
       expect(res.body.to).toBe('DONE');
     });
 
-    it('lets a member send an issue back from In Review', async () => {
+    it('lets a QA member send an issue back from In Review', async () => {
       const issue = await createIssue({ title: 'Sent back' });
       let version = issue.version;
 
@@ -378,7 +477,7 @@ describe('Issues', () => {
 
       const back = await request(app.getHttpServer())
         .post(`/api/v1/issues/${issue.key}/transitions`)
-        .set(auth(member))
+        .set(auth(qa))
         .set('If-Match', `"${version}"`)
         .send({ to: 'IN_PROGRESS' })
         .expect(200);
@@ -393,7 +492,7 @@ describe('Issues', () => {
       for (const status of ['IN_PROGRESS', 'IN_REVIEW', 'DONE']) {
         const res = await request(app.getHttpServer())
           .post(`/api/v1/issues/${issue.key}/transitions`)
-          .set(auth(member))
+          .set(auth(status === 'DONE' ? qa : member))
           .set('If-Match', `"${version}"`)
           .send({ to: status })
           .expect(200);

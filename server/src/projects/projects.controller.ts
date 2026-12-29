@@ -5,6 +5,7 @@ import { Roles } from '../auth/roles.decorator';
 import {
   AddMemberDto,
   CreateProjectDto,
+  UpdateMemberDto,
   ListProjectsQueryDto,
   ProjectMemberResponse,
   ProjectResponse,
@@ -72,6 +73,19 @@ export class ProjectsController {
     @Body() dto: AddMemberDto,
   ) {
     return this.projects.addMember(key, actor, dto);
+  }
+
+  @Roles('PROJECT_MANAGER', 'ADMIN')
+  @Patch(':key/members/:userId')
+  @ApiOperation({ summary: 'Set a member function: Developer or QA' })
+  @ApiResponse({ status: 200, type: ProjectMemberResponse })
+  async updateMember(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('key') key: string,
+    @Param('userId') userId: string,
+    @Body() dto: UpdateMemberDto,
+  ) {
+    return this.projects.updateMember(key, actor, userId, dto);
   }
 
   @Roles('PROJECT_MANAGER', 'ADMIN')

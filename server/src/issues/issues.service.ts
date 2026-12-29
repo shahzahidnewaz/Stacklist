@@ -56,7 +56,7 @@ export class IssuesService {
       });
     }
 
-    const assigneeId = await this.resolveAssignee(project, dto.assigneeId);
+    const assigneeId = await this.resolveAssignee(project, dto.assigneeId, actor);
     this.assertPoints(dto.storyPoints);
 
     const issue = await this.prisma.$transaction(async (tx) => {
@@ -214,7 +214,7 @@ export class IssuesService {
     }
 
     if (dto.assigneeId !== undefined) {
-      const next = dto.assigneeId === null ? null : await this.resolveAssignee(project, dto.assigneeId);
+      const next = dto.assigneeId === null ? null : await this.resolveAssignee(project, dto.assigneeId, actor);
       if (next !== issue.assigneeId) {
         changes.assigneeId = next;
         activity.push(
@@ -224,7 +224,7 @@ export class IssuesService {
     }
 
     if (dto.status !== undefined && dto.status !== issue.status) {
-      this.assertTransition(issue.status, dto.status, actor);
+      await this.assertTransition(issue.status, dto.status, actor, project.id);
       changes.status = dto.status;
       changes.doneAt = dto.status === IssueStatus.DONE ? new Date() : null;
       activity.push(this.change(project, issue.id, actor, 'status', issue.status, dto.status));
@@ -355,13 +355,27 @@ export class IssuesService {
     return new Prisma.Decimal((before.toNumber() + after.toNumber()) / 2);
   }
 
-  private assertTransition(from: IssueStatus, to: IssueStatus, actor: AuthenticatedUser): void {
+  private async assertTransition(
+    from: IssueStatus,
+    to: IssueStatus,
+    actor: AuthenticatedUser,
+    projectId: bigint,
+  ): Promise<void> {
     if (!TRANSITIONS[from].includes(to)) {
       throw problems.invalidTransition(from, to);
     }
 
     if (from === IssueStatus.DONE && actor.role === 'TEAM_MEMBER') {
       throw problems.forbiddenRole('Only a project manager or an administrator may reopen a Done issue.');
+    }
+
+    if (from === IssueStatus.IN_REVIEW && actor.role === 'TEAM_MEMBER') {
+      const memberFunction = await this.projects.memberFunction(projectId, actor.id);
+      if (memberFunction !== 'QA') {
+        throw problems.forbiddenRole(
+          'Only a QA member may send an issue back from In Review or verify it as Done.',
+        );
+      }
     }
   }
 
@@ -370,7 +384,15 @@ export class IssuesService {
     if (!ALLOWED_POINTS.includes(points)) throw problems.invalidPoints(points);
   }
 
-  private async resolveAssignee(project: ProjectWithMembers, assigneeId: string | undefined): Promise<bigint | null> {
+  /**
+   * Managers and admins may assign anyone. A team member may only assign themselves, so
+   * they can pick up work but cannot hand it to someone else.
+   */
+  private async resolveAssignee(
+    project: ProjectWithMembers,
+    assigneeId: string | undefined,
+    actor: AuthenticatedUser,
+  ): Promise<bigint | null> {
     if (assigneeId === undefined || assigneeId === null) return null;
     const userId = this.parseId(assigneeId, 'assigneeId');
 
@@ -378,6 +400,10 @@ export class IssuesService {
       where: { projectId_userId: { projectId: project.id, userId } },
     });
     if (!member) throw problems.assigneeNotMember();
+
+    if (actor.role === 'TEAM_MEMBER' && userId !== actor.id) {
+      throw problems.forbiddenRole('A team member may only assign issues to themselves.');
+    }
 
     return userId;
   }
