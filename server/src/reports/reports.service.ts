@@ -164,37 +164,87 @@ export class ReportsService {
       issueWhere.sprintLinks = { some: { sprintId: sprint.id, removedAt: null } };
     }
 
-    const issues = await this.prisma.issue.findMany({
-      where: issueWhere,
-      select: {
-        id: true,
-        type: true,
-        status: true,
-        priority: true,
-        storyPoints: true,
-        projectId: true,
-        assigneeId: true,
-        bugDetails: { select: { severity: true } },
-      },
-    });
+    const params: unknown[] = [projectIds];
+    const clauses: string[] = ['i.project_id = ANY($1::bigint[])'];
 
-    const byProject = this.countBy(issues, (i) => i.projectId.toString());
-    const byType = this.countBy(issues, (i) => i.type);
-    const byPriority = this.countBy(issues, (i) => i.priority);
-    const byStatus = this.countBy(issues, (i) => i.status);
+    if (query.type) {
+      params.push(query.type.toUpperCase());
+      clauses.push(`i.type::text = $${params.length}`);
+    }
+    if (query.member) {
+      params.push(query.member === 'me' ? actor.id : this.parseId(query.member));
+      clauses.push(`i.assignee_id = $${params.length}`);
+    }
+    if (query.sprint) {
+      params.push(this.parseId(query.sprint));
+      clauses.push(
+        `EXISTS (SELECT 1 FROM sprint_issues si WHERE si.issue_id = i.id AND si.sprint_id = $${params.length} AND si.removed_at IS NULL)`,
+      );
+    }
 
-    const bugs = issues.filter((i) => i.type === 'BUG');
-    const bugsBySeverity = this.countBy(
-      bugs.filter((b) => b.bugDetails),
-      (b) => b.bugDetails!.severity,
-    );
-    const bugsByStatus = this.countBy(bugs, (b) => b.status);
+    const where = `WHERE ${clauses.join(' AND ')}`;
 
-    const openIssues = issues.filter((i) => i.status !== IssueStatus.DONE);
-    const completedPoints = issues
-      .filter((i) => i.status === IssueStatus.DONE)
-      .reduce((t, i) => t + (i.storyPoints ?? 0), 0);
-    const remainingPoints = openIssues.reduce((t, i) => t + (i.storyPoints ?? 0), 0);
+    const [byProjectRows, byTypeRows, byPriorityRows, byStatusRows, severityRows, bugStatusRows, totalsRows] =
+      await Promise.all([
+        this.prisma.$queryRawUnsafe<{ project_id: bigint; n: bigint }[]>(
+          `SELECT i.project_id, COUNT(*)::bigint AS n FROM issues i ${where} GROUP BY i.project_id`,
+          ...params,
+        ),
+        this.prisma.$queryRawUnsafe<{ k: string; n: bigint }[]>(
+          `SELECT i.type::text AS k, COUNT(*)::bigint AS n FROM issues i ${where} GROUP BY i.type`,
+          ...params,
+        ),
+        this.prisma.$queryRawUnsafe<{ k: string; n: bigint }[]>(
+          `SELECT i.priority::text AS k, COUNT(*)::bigint AS n FROM issues i ${where} GROUP BY i.priority`,
+          ...params,
+        ),
+        this.prisma.$queryRawUnsafe<{ k: string; n: bigint }[]>(
+          `SELECT i.status::text AS k, COUNT(*)::bigint AS n FROM issues i ${where} GROUP BY i.status`,
+          ...params,
+        ),
+        this.prisma.$queryRawUnsafe<{ k: string; n: bigint }[]>(
+          `SELECT bd.severity::text AS k, COUNT(*)::bigint AS n
+           FROM issues i JOIN bug_details bd ON bd.issue_id = i.id
+           ${where} AND i.type = 'BUG' GROUP BY bd.severity`,
+          ...params,
+        ),
+        this.prisma.$queryRawUnsafe<{ k: string; n: bigint }[]>(
+          `SELECT i.status::text AS k, COUNT(*)::bigint AS n
+           FROM issues i ${where} AND i.type = 'BUG' GROUP BY i.status`,
+          ...params,
+        ),
+        this.prisma.$queryRawUnsafe<{ total: bigint; bugs: bigint; open: bigint; done_pts: bigint; open_pts: bigint }[]>(
+          `SELECT COUNT(*)::bigint AS total,
+                  COUNT(*) FILTER (WHERE i.type = 'BUG')::bigint AS bugs,
+                  COUNT(*) FILTER (WHERE i.status <> 'DONE')::bigint AS open,
+                  COALESCE(SUM(i.story_points) FILTER (WHERE i.status = 'DONE'), 0)::bigint AS done_pts,
+                  COALESCE(SUM(i.story_points) FILTER (WHERE i.status <> 'DONE'), 0)::bigint AS open_pts
+           FROM issues i ${where}`,
+          ...params,
+        ),
+      ]);
+
+    const toCounts = (rows: { k: string; n: bigint }[]) =>
+      rows.reduce<Record<string, number>>((acc, row) => {
+        acc[row.k] = Number(row.n);
+        return acc;
+      }, {});
+
+    const byProject: Record<string, number> = {};
+    for (const row of byProjectRows) byProject[row.project_id.toString()] = Number(row.n);
+
+    const byType = toCounts(byTypeRows);
+    const byPriority = toCounts(byPriorityRows);
+    const byStatus = toCounts(byStatusRows);
+    const bugsBySeverity = toCounts(severityRows);
+    const bugsByStatus = toCounts(bugStatusRows);
+
+    const summary = totalsRows[0];
+    const totalIssues = Number(summary?.total ?? 0);
+    const bugCount = Number(summary?.bugs ?? 0);
+    const openCount = Number(summary?.open ?? 0);
+    const completedPoints = Number(summary?.done_pts ?? 0);
+    const remainingPoints = Number(summary?.open_pts ?? 0);
 
     const activeSprints = await this.prisma.sprint.findMany({
       where: { projectId: { in: projectIds }, status: SprintStatus.ACTIVE },
@@ -270,56 +320,79 @@ export class ReportsService {
       bugsByStatus,
       sprintHistory,
       workload,
-      totals: { issues: issues.length, bugs: bugs.length, openIssues: openIssues.length },
+      totals: { issues: totalIssues, bugs: bugCount, openIssues: openCount },
     };
   }
 
   async workload(projectIds: bigint[], query: DashboardQuery) {
-    const members = await this.prisma.projectMember.findMany({
-      where: { projectId: { in: projectIds } },
-      include: { user: { select: { id: true, fullName: true, email: true, isActive: true } } },
-    });
+    const params: unknown[] = [projectIds];
+    const typeClause = query.type
+      ? `AND i.type::text = $${(params.push(query.type.toUpperCase()), params.length)}`
+      : '';
 
-    const unique = new Map<string, { id: string; fullName: string; email: string }>();
-    for (const member of members) {
-      unique.set(member.user.id.toString(), {
-        id: member.user.id.toString(),
-        fullName: member.user.fullName,
-        email: member.user.email,
-      });
+    const [memberRows, statusRows, totalsRows] = await Promise.all([
+      this.prisma.$queryRawUnsafe<
+        { user_id: bigint; full_name: string; email: string; open_issues: bigint; open_points: bigint }[]
+      >(
+        `SELECT u.id AS user_id, u.full_name, u.email,
+                COUNT(i.id)::bigint AS open_issues,
+                COALESCE(SUM(i.story_points), 0)::bigint AS open_points
+         FROM project_members pm
+         JOIN users u ON u.id = pm.user_id
+         LEFT JOIN issues i
+           ON i.assignee_id = u.id
+          AND i.project_id = pm.project_id
+          AND i.status <> 'DONE'
+          ${typeClause}
+         WHERE pm.project_id = ANY($1::bigint[])
+         GROUP BY u.id, u.full_name, u.email`,
+        ...params,
+      ),
+      this.prisma.$queryRawUnsafe<{ assignee_id: bigint | null; status: string; n: bigint }[]>(
+        `SELECT i.assignee_id, i.status::text AS status, COUNT(*)::bigint AS n
+         FROM issues i
+         WHERE i.project_id = ANY($1::bigint[]) AND i.status <> 'DONE' ${typeClause}
+         GROUP BY i.assignee_id, i.status`,
+        ...params,
+      ),
+      this.prisma.$queryRawUnsafe<{ open_issues: bigint; open_points: bigint }[]>(
+        `SELECT COUNT(*)::bigint AS open_issues, COALESCE(SUM(i.story_points), 0)::bigint AS open_points
+         FROM issues i
+         WHERE i.project_id = ANY($1::bigint[]) AND i.assignee_id IS NULL AND i.status <> 'DONE' ${typeClause}`,
+        ...params,
+      ),
+    ]);
+
+    const statusByUser = new Map<string, Record<string, number>>();
+    for (const row of statusRows) {
+      if (!row.assignee_id) continue;
+      const id = row.assignee_id.toString();
+      const bucket = statusByUser.get(id) ?? {};
+      bucket[row.status] = Number(row.n);
+      statusByUser.set(id, bucket);
     }
 
-    const issueWhere: Prisma.IssueWhereInput = {
-      projectId: { in: projectIds },
-      status: { not: IssueStatus.DONE },
-    };
-    if (query.type) issueWhere.type = query.type.toUpperCase() as Prisma.IssueWhereInput['type'];
-
-    const open = await this.prisma.issue.findMany({
-      where: issueWhere,
-      select: { assigneeId: true, status: true, storyPoints: true },
-    });
-
-    const rows = [...unique.values()].map((user) => {
-      const mine = open.filter((i) => i.assigneeId?.toString() === user.id);
-      const byStatus = this.countBy(mine, (i) => i.status);
-      return {
-        user,
-        openIssues: mine.length,
-        openPoints: mine.reduce((t, i) => t + (i.storyPoints ?? 0), 0),
-        byStatus,
-      };
-    });
-
-    const unassigned = open.filter((i) => i.assigneeId === null);
+    const seen = new Set<string>();
+    const rows = [];
+    for (const row of memberRows) {
+      const id = row.user_id.toString();
+      if (seen.has(id)) continue;
+      seen.add(id);
+      rows.push({
+        user: { id, fullName: row.full_name, email: row.email },
+        openIssues: Number(row.open_issues),
+        openPoints: Number(row.open_points),
+        byStatus: statusByUser.get(id) ?? {},
+      });
+    }
 
     rows.sort((a, b) => b.openPoints - a.openPoints || a.user.fullName.localeCompare(b.user.fullName));
 
     return {
       members: rows,
       unassigned: {
-        openIssues: unassigned.length,
-        openPoints: unassigned.reduce((t, i) => t + (i.storyPoints ?? 0), 0),
+        openIssues: Number(totalsRows[0]?.open_issues ?? 0),
+        openPoints: Number(totalsRows[0]?.open_points ?? 0),
       },
     };
   }
@@ -359,14 +432,6 @@ export class ReportsService {
     }
 
     return status;
-  }
-
-  private countBy<T>(items: T[], key: (item: T) => string): Record<string, number> {
-    return items.reduce<Record<string, number>>((counts, item) => {
-      const value = key(item);
-      counts[value] = (counts[value] ?? 0) + 1;
-      return counts;
-    }, {});
   }
 
   private sumPoints(links: { issue: { storyPoints: number | null } }[]): number {

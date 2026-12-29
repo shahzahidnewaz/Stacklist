@@ -10,6 +10,11 @@ import type {
   SearchIssuesQueryDto,
   UpdateIssueDto,
 } from './dto/issue.dto';
+import {
+  buildIssueListQuery,
+  toIssueResponse,
+  type IssueListRow,
+} from './issue-list.query';
 
 const ALLOWED_POINTS = [1, 2, 3, 5, 8, 13, 21];
 const RANK_GAP = 1000;
@@ -107,48 +112,26 @@ export class IssuesService {
   }
 
   async search(actor: AuthenticatedUser, query: SearchIssuesQueryDto) {
-    const where: Prisma.IssueWhereInput = {
-      project: {
-        members: { some: { userId: actor.id } },
-        ...(query.project ? { key: query.project.trim().toUpperCase() } : {}),
-      },
-    };
-
-    if (query.type?.length) where.type = { in: query.type };
-    if (query.status?.length) where.status = { in: query.status };
-    if (query.priority?.length) where.priority = { in: query.priority };
-    if (query.unassigned) {
-      where.assigneeId = null;
-    } else if (query.assignee) {
-      where.assigneeId = this.parseId(query.assignee, 'assignee');
-    }
-
     const search = query.q?.trim();
-    if (search) {
-      const keyMatch = /^([A-Za-z]{2,10})-(\d+)$/.exec(search);
-      if (keyMatch) {
-        where.OR = [
-          { project: { key: keyMatch[1].toUpperCase() }, number: Number(keyMatch[2]) },
-          { title: { contains: search, mode: 'insensitive' } },
-        ];
-      } else {
-        where.title = { contains: search, mode: 'insensitive' };
-      }
-    }
+    const { rowsSql, params } = buildIssueListQuery(
+      {
+        userId: actor.id,
+        projectKey: query.project?.trim().toUpperCase(),
+        types: query.type,
+        statuses: query.status,
+        priorities: query.priority,
+        assigneeId: query.assignee ? this.parseId(query.assignee, 'assignee') : undefined,
+        unassigned: query.unassigned,
+        search,
+      },
+      { page: query.page, size: query.size, orderBy: search ? 'key' : 'backlog' },
+    );
 
-    const [rows, total] = await this.prisma.$transaction([
-      this.prisma.issue.findMany({
-        where,
-        orderBy: search ? [{ project: { key: 'asc' } }, { number: 'asc' }] : [{ projectId: 'asc' }, { backlogRank: 'asc' }],
-        skip: (query.page - 1) * query.size,
-        take: query.size,
-        include: this.include(),
-      }),
-      this.prisma.issue.count({ where }),
-    ]);
+    const rows = await this.prisma.$queryRawUnsafe<IssueListRow[]>(rowsSql, ...params);
+    const total = Number(rows[0]?.total_count ?? 0);
 
     return {
-      items: rows.map((row) => this.toResponse(row)),
+      items: rows.map(toIssueResponse),
       page: query.page,
       size: query.size,
       total,
@@ -157,26 +140,22 @@ export class IssuesService {
   }
 
   async backlog(projectKey: string, actor: AuthenticatedUser, page: number, size: number) {
-    const project = await this.projects.requireMembership(projectKey, actor);
+    await this.projects.requireMembership(projectKey, actor);
 
-    const where: Prisma.IssueWhereInput = {
-      projectId: project.id,
-      sprintLinks: { none: { removedAt: null } },
-    };
+    const { rowsSql, params } = buildIssueListQuery(
+      {
+        userId: actor.id,
+        projectKey: projectKey.trim().toUpperCase(),
+        excludeSprintMembers: true,
+      },
+      { page, size, orderBy: 'backlog' },
+    );
 
-    const [rows, total] = await this.prisma.$transaction([
-      this.prisma.issue.findMany({
-        where,
-        orderBy: { backlogRank: 'asc' },
-        skip: (page - 1) * size,
-        take: size,
-        include: this.include(),
-      }),
-      this.prisma.issue.count({ where }),
-    ]);
+    const rows = await this.prisma.$queryRawUnsafe<IssueListRow[]>(rowsSql, ...params);
+    const total = Number(rows[0]?.total_count ?? 0);
 
     return {
-      items: rows.map((row) => this.toResponse(row)),
+      items: rows.map(toIssueResponse),
       page,
       size,
       total,
