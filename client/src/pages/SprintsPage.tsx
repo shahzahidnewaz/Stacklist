@@ -1,5 +1,27 @@
+import {
+  Alert,
+  Box,
+  Button,
+  CircularProgress,
+  Divider,
+  FormControl,
+  Grid,
+  InputLabel,
+  MenuItem,
+  Paper,
+  Select,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  TextField,
+  Typography,
+} from '@mui/material';
 import { useState, type FormEvent } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link as RouterLink, useParams } from 'react-router-dom';
 import { ApiError } from '../api/client';
 import { useBacklog, useCreateSprint, useProject, useSprintAction, useSprints } from '../api/hooks';
 import { STATUS_LABELS, type Issue, type Sprint } from '../api/types';
@@ -18,17 +40,23 @@ export function SprintsPage() {
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string>('');
 
-  if (project.isLoading) return <main className="sprints"><p>Loading…</p></main>;
-  if (project.error || !project.data) {
+  if (project.isLoading) {
     return (
-      <main className="sprints">
-        <p className="error">No project with the key {key}.</p>
-        <Link to="/projects">Back to projects</Link>
-      </main>
+      <Box component="main" sx={{ p: 3 }}>
+        <CircularProgress size={28} />
+      </Box>
     );
   }
 
-  const canManage = project.data.manager.id === undefined ? true : true;
+  if (project.error || !project.data) {
+    return (
+      <Box component="main" sx={{ p: 3 }}>
+        <Alert severity="error" sx={{ mb: 2 }}>No project with the key {key}.</Alert>
+        <Button component={RouterLink} to="/projects" variant="outlined">Back to projects</Button>
+      </Box>
+    );
+  }
+
   const planned = (sprints.data?.items ?? []).filter((s: Sprint) => s.status === 'PLANNED');
   const active = (sprints.data?.items ?? []).find((s: Sprint) => s.status === 'ACTIVE');
   const closed = (sprints.data?.items ?? []).filter((s: Sprint) => s.status === 'CLOSED');
@@ -64,166 +92,232 @@ export function SprintsPage() {
   }
 
   return (
-    <main className="sprints">
-      <header>
-        <div>
-          <Link to={`/projects/${key}`} className="back">{key}</Link>
-          <h1>Sprint planning</h1>
-        </div>
-        <Link to={`/projects/${key}/board`} className="button-link">Open board</Link>
-      </header>
+    <Box component="main" sx={{ p: 3 }}>
+      <Stack
+        direction={{ xs: 'column', sm: 'row' }}
+        spacing={2}
+        sx={{ alignItems: { sm: 'center' }, justifyContent: 'space-between', mb: 3 }}
+      >
+        <Typography variant="h1">Sprint planning</Typography>
+        <Button component={RouterLink} to={`/projects/${key}/board`} variant="outlined">
+          Open board
+        </Button>
+      </Stack>
 
-      {error && <p role="alert" className="error">{error}</p>}
+      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
-      {canManage && (
-        <form className="new-sprint" onSubmit={handleCreate}>
-          <label htmlFor="sprint-name">Name</label>
-          <input id="sprint-name" value={name} onChange={(e) => setName(e.target.value)} required maxLength={80} />
-
-          <label htmlFor="sprint-start">Start date</label>
-          <input id="sprint-start" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required />
-
-          <label htmlFor="sprint-goal">Goal</label>
-          <input id="sprint-goal" value={goal} onChange={(e) => setGoal(e.target.value)} maxLength={255} />
-
-          <button type="submit" disabled={createSprint.isPending}>Create sprint</button>
-        </form>
-      )}
+      <Paper component="form" onSubmit={handleCreate} sx={{ mb: 3, p: 2.5 }}>
+        <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ alignItems: { md: 'flex-start' } }}>
+          <TextField
+            id="sprint-name"
+            label="Name"
+            required
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            slotProps={{ htmlInput: { maxLength: 80 } }}
+            sx={{ minWidth: 200 }}
+          />
+          <TextField
+            id="sprint-start"
+            label="Start date"
+            type="date"
+            required
+            value={startDate}
+            onChange={(e) => setStartDate(e.target.value)}
+            slotProps={{ inputLabel: { shrink: true } }}
+          />
+          <TextField
+            id="sprint-goal"
+            label="Goal"
+            value={goal}
+            onChange={(e) => setGoal(e.target.value)}
+            slotProps={{ htmlInput: { maxLength: 255 } }}
+            sx={{ flexGrow: 1 }}
+          />
+          <Button type="submit" disabled={createSprint.isPending} sx={{ mt: { md: 0.5 } }}>
+            Create sprint
+          </Button>
+        </Stack>
+      </Paper>
 
       {active && (
-        <section className="active-sprint">
-          <h2>Active: {active.name}</h2>
-          <p className="meta">
+        <Paper sx={{ borderLeft: '3px solid', borderLeftColor: 'primary.main', mb: 3, p: 2.5 }}>
+          <Typography variant="h2">Active: {active.name}</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
             {active.startDate} to {active.endDate} · committed {active.committedPoints} points
             {active.scopeAddedPoints > 0 && ` · +${active.scopeAddedPoints} added after start`}
-          </p>
-          <table className="backlog">
-            <thead>
-              <tr>
-                <th scope="col">Key</th>
-                <th scope="col">Title</th>
-                <th scope="col">Status</th>
-                <th scope="col">Points</th>
-                <th scope="col">Scope</th>
-              </tr>
-            </thead>
-            <tbody>
-              {active.issues.map((issue) => (
-                <tr key={issue.key}>
-                  <td><Link to={`/issues/${issue.key}`}>{issue.key}</Link></td>
-                  <td>{issue.title}</td>
-                  <td>{STATUS_LABELS[issue.status]}</td>
-                  <td>{issue.storyPoints ?? '—'}</td>
-                  <td>{issue.addedAfterStart ? 'Added after start' : 'At start'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <button type="button" onClick={() => void run('close', { sprintId: active.id })}>
+          </Typography>
+
+          <TableContainer>
+            <Table className="backlog">
+              <TableHead>
+                <TableRow>
+                  <TableCell>Key</TableCell>
+                  <TableCell>Title</TableCell>
+                  <TableCell>Status</TableCell>
+                  <TableCell>Points</TableCell>
+                  <TableCell>Scope</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {active.issues.map((issue) => (
+                  <TableRow key={issue.key} hover>
+                    <TableCell>
+                      <Box component={RouterLink} to={`/issues/${issue.key}`} sx={{ color: 'primary.main', fontWeight: 600 }}>
+                        {issue.key}
+                      </Box>
+                    </TableCell>
+                    <TableCell>{issue.title}</TableCell>
+                    <TableCell>{STATUS_LABELS[issue.status]}</TableCell>
+                    <TableCell>{issue.storyPoints ?? '—'}</TableCell>
+                    <TableCell>{issue.addedAfterStart ? 'Added after start' : 'At start'}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
+
+          <Button sx={{ mt: 2 }} onClick={() => void run('close', { sprintId: active.id })}>
             Close sprint
-          </button>
-        </section>
+          </Button>
+        </Paper>
       )}
 
-      <section className="planning">
-        <div className="planning-column">
-          <h2>Backlog</h2>
-          {backlog.data?.items.length === 0 && <p className="empty-column">The backlog is empty.</p>}
-          <ul className="plan-list">
-            {backlog.data?.items.map((issue: Issue) => (
-              <li key={issue.key}>
-                <span className="key">{issue.key}</span>
-                <span className="title">{issue.title}</span>
-                <span className="points">{issue.storyPoints ?? '—'}</span>
-                {target && (
-                  <button
-                    type="button"
-                    onClick={() => void run('add', { sprintId: target.id, issueKey: issue.key })}
+      <Grid container spacing={3}>
+        <Grid size={{ xs: 12, md: 6 }}>
+          <Paper sx={{ p: 2.5, height: '100%' }}>
+            <Typography variant="h2">Backlog</Typography>
+            {backlog.data?.items.length === 0 && (
+              <Typography variant="body2" color="text.secondary">The backlog is empty.</Typography>
+            )}
+            <Stack component="ul" divider={<Divider />} sx={{ listStyle: 'none', m: 0, p: 0 }}>
+              {backlog.data?.items.map((issue: Issue) => (
+                <Stack
+                  component="li"
+                  key={issue.key}
+                  direction="row"
+                  spacing={1.5}
+                  sx={{ alignItems: 'center', py: 1 }}
+                >
+                  <Typography variant="overline" sx={{ color: 'text.secondary', fontWeight: 700, minWidth: 84 }}>
+                    {issue.key}
+                  </Typography>
+                  <Typography variant="body2" noWrap sx={{ flexGrow: 1 }}>{issue.title}</Typography>
+                  <Typography variant="body2" color="text.secondary">{issue.storyPoints ?? '—'}</Typography>
+                  {target && (
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      onClick={() => void run('add', { sprintId: target.id, issueKey: issue.key })}
+                    >
+                      Add
+                    </Button>
+                  )}
+                </Stack>
+              ))}
+            </Stack>
+          </Paper>
+        </Grid>
+
+        <Grid size={{ xs: 12, md: 6 }}>
+          <Paper sx={{ p: 2.5, height: '100%' }}>
+            <Typography variant="h2">Planned sprints</Typography>
+            {planned.length === 0 && (
+              <Typography variant="body2" color="text.secondary">No planned sprints.</Typography>
+            )}
+
+            {planned.length > 0 && (
+              <>
+                <FormControl size="small" fullWidth sx={{ my: 2 }}>
+                  <InputLabel id="select-sprint-label">Planning into</InputLabel>
+                  <Select
+                    labelId="select-sprint-label"
+                    id="select-sprint"
+                    label="Planning into"
+                    value={target?.id ?? ''}
+                    onChange={(e) => setSelected(e.target.value)}
                   >
-                    Add
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
-
-        <div className="planning-column">
-          <h2>Planned sprints</h2>
-          {planned.length === 0 && <p className="empty-column">No planned sprints.</p>}
-
-          {planned.length > 0 && (
-            <>
-              <label htmlFor="select-sprint">
-                Planning into
-                <select id="select-sprint" value={target?.id ?? ''} onChange={(e) => setSelected(e.target.value)}>
-                  {planned.map((s: Sprint) => (
-                    <option key={s.id} value={s.id}>{s.name}</option>
-                  ))}
-                </select>
-              </label>
-
-              {target && (
-                <>
-                  <p className="meta">
-                    {target.issueCount} issues ·{' '}
-                    {target.issues.reduce((total, i) => total + (i.storyPoints ?? 0), 0)} planned points
-                    {target.unestimatedCount > 0 && ` · ${target.unestimatedCount} issue not estimated`}
-                  </p>
-                  <ul className="plan-list">
-                    {target.issues.map((issue) => (
-                      <li key={issue.key}>
-                        <span className="key">{issue.key}</span>
-                        <span className="title">{issue.title}</span>
-                        <span className="points">{issue.storyPoints ?? '—'}</span>
-                        <button
-                          type="button"
-                          onClick={() => void run('remove', { sprintId: target.id, issueKey: issue.key })}
-                        >
-                          Remove
-                        </button>
-                      </li>
+                    {planned.map((s: Sprint) => (
+                      <MenuItem key={s.id} value={s.id}>{s.name}</MenuItem>
                     ))}
-                  </ul>
-                  <button type="button" onClick={() => void run('start', { sprintId: target.id })}>
-                    Start sprint
-                  </button>
-                </>
-              )}
-            </>
-          )}
-        </div>
-      </section>
+                  </Select>
+                </FormControl>
+
+                {target && (
+                  <>
+                    <Typography variant="body2" color="text.secondary">
+                      {target.issueCount} issues ·{' '}
+                      {target.issues.reduce((total, i) => total + (i.storyPoints ?? 0), 0)} planned points
+                      {target.unestimatedCount > 0 && ` · ${target.unestimatedCount} issue not estimated`}
+                    </Typography>
+
+                    <Stack component="ul" divider={<Divider />} sx={{ listStyle: 'none', m: 0, mb: 2, p: 0 }}>
+                      {target.issues.map((issue) => (
+                        <Stack
+                          component="li"
+                          key={issue.key}
+                          direction="row"
+                          spacing={1.5}
+                          sx={{ alignItems: 'center', py: 1 }}
+                        >
+                          <Typography variant="overline" sx={{ color: 'text.secondary', fontWeight: 700, minWidth: 84 }}>
+                            {issue.key}
+                          </Typography>
+                          <Typography variant="body2" noWrap sx={{ flexGrow: 1 }}>{issue.title}</Typography>
+                          <Typography variant="body2" color="text.secondary">{issue.storyPoints ?? '—'}</Typography>
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            onClick={() => void run('remove', { sprintId: target.id, issueKey: issue.key })}
+                          >
+                            Remove
+                          </Button>
+                        </Stack>
+                      ))}
+                    </Stack>
+
+                    <Button onClick={() => void run('start', { sprintId: target.id })}>Start sprint</Button>
+                  </>
+                )}
+              </>
+            )}
+          </Paper>
+        </Grid>
+      </Grid>
 
       {closed.length > 0 && (
-        <section>
-          <h2>History</h2>
-          <table className="backlog">
-            <thead>
-              <tr>
-                <th scope="col">Sprint</th>
-                <th scope="col">Dates</th>
-                <th scope="col">Committed</th>
-                <th scope="col">Completed</th>
-                <th scope="col">Report</th>
-              </tr>
-            </thead>
-            <tbody>
-              {closed.map((sprint: Sprint) => (
-                <tr key={sprint.id}>
-                  <td>{sprint.name}</td>
-                  <td>{sprint.startDate} to {sprint.endDate}</td>
-                  <td>{sprint.committedPoints ?? '—'}</td>
-                  <td>{sprint.completedPoints ?? '—'}</td>
-                  <td>
-                    <Link to={`/sprints/${sprint.id}/report`}>Report</Link>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
+        <Paper sx={{ mt: 3, p: 2.5 }}>
+          <Typography variant="h2" sx={{ mb: 2 }}>History</Typography>
+          <TableContainer>
+            <Table className="backlog">
+              <TableHead>
+                <TableRow>
+                  <TableCell>Sprint</TableCell>
+                  <TableCell>Dates</TableCell>
+                  <TableCell>Committed</TableCell>
+                  <TableCell>Completed</TableCell>
+                  <TableCell>Report</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {closed.map((sprint: Sprint) => (
+                  <TableRow key={sprint.id} hover>
+                    <TableCell>{sprint.name}</TableCell>
+                    <TableCell>{sprint.startDate} to {sprint.endDate}</TableCell>
+                    <TableCell>{sprint.committedPoints ?? '—'}</TableCell>
+                    <TableCell>{sprint.completedPoints ?? '—'}</TableCell>
+                    <TableCell>
+                      <Box component={RouterLink} to={`/sprints/${sprint.id}/report`} sx={{ color: 'primary.main' }}>
+                        Report
+                      </Box>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        </Paper>
       )}
-    </main>
+    </Box>
   );
 }

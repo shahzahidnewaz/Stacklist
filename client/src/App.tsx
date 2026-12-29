@@ -1,92 +1,48 @@
-import { Navigate, Route, Routes } from 'react-router-dom';
-import { LoginPage } from './pages/LoginPage';
-import { ProjectsPage } from './pages/ProjectsPage';
-import { ProjectPage } from './pages/ProjectPage';
-import { IssuePage } from './pages/IssuePage';
-import { BoardPage } from './pages/BoardPage';
-import { SprintsPage } from './pages/SprintsPage';
-import { DashboardPage } from './pages/DashboardPage';
-import { SprintReportPage } from './pages/SprintReportPage';
-import { ChangePasswordPage } from './pages/ChangePasswordPage';
-import { MembersPage } from './pages/MembersPage';
+import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { RequireAuth } from './auth/RequireAuth';
+import { AppShell } from './components/AppShell';
+import { BoardPage } from './pages/BoardPage';
+import { ChangePasswordPage } from './pages/ChangePasswordPage';
+import { DashboardPage } from './pages/DashboardPage';
+import { IssuePage } from './pages/IssuePage';
+import { LandingPage } from './pages/LandingPage';
+import { LoginPage } from './pages/LoginPage';
+import { MembersPage } from './pages/MembersPage';
+import { ProjectPage } from './pages/ProjectPage';
+import { ProjectsPage } from './pages/ProjectsPage';
+import { RegisterPage } from './pages/RegisterPage';
+import { SprintReportPage } from './pages/SprintReportPage';
+import { SprintsPage } from './pages/SprintsPage';
+
+function ProtectedLayout() {
+  return (
+    <RequireAuth>
+      <AppShell>
+        <Outlet />
+      </AppShell>
+    </RequireAuth>
+  );
+}
 
 export function App() {
   return (
     <Routes>
+      <Route path="/" element={<LandingPage />} />
       <Route path="/login" element={<LoginPage />} />
-      <Route
-        path="/change-password"
-        element={
-          <RequireAuth>
-            <ChangePasswordPage />
-          </RequireAuth>
-        }
-      />
-      <Route
-        path="/projects"
-        element={
-          <RequireAuth>
-            <ProjectsPage />
-          </RequireAuth>
-        }
-      />
-      <Route
-        path="/projects/:key"
-        element={
-          <RequireAuth>
-            <ProjectPage />
-          </RequireAuth>
-        }
-      />
-      <Route
-        path="/projects/:key/board"
-        element={
-          <RequireAuth>
-            <BoardPage />
-          </RequireAuth>
-        }
-      />
-      <Route
-        path="/projects/:key/sprints"
-        element={
-          <RequireAuth>
-            <SprintsPage />
-          </RequireAuth>
-        }
-      />
-      <Route
-        path="/issues/:key"
-        element={
-          <RequireAuth>
-            <IssuePage />
-          </RequireAuth>
-        }
-      />
-      <Route
-        path="/projects/:key/members"
-        element={
-          <RequireAuth>
-            <MembersPage />
-          </RequireAuth>
-        }
-      />
-      <Route
-        path="/dashboard"
-        element={
-          <RequireAuth>
-            <DashboardPage />
-          </RequireAuth>
-        }
-      />
-      <Route
-        path="/sprints/:id/report"
-        element={
-          <RequireAuth>
-            <SprintReportPage />
-          </RequireAuth>
-        }
-      />
+      <Route path="/register" element={<RegisterPage />} />
+
+      <Route element={<ProtectedLayout />}>
+        <Route path="/change-password" element={<ChangePasswordPage />} />
+        <Route path="/projects" element={<ProjectsPage />} />
+        <Route path="/projects/:key" element={<ProjectPage />} />
+        <Route path="/projects/:key/board" element={<BoardPage />} />
+        <Route path="/projects/:key/sprints" element={<SprintsPage />} />
+        <Route path="/projects/:key/members" element={<MembersPage />} />
+        <Route path="/issues/:key" element={<IssuePage />} />
+        <Route path="/dashboard" element={<DashboardPage />} />
+        <Route path="/sprints/:id/report" element={<SprintReportPage />} />
+      </Route>
+
       <Route path="*" element={<Navigate to="/projects" replace />} />
     </Routes>
   );

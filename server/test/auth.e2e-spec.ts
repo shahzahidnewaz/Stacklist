@@ -434,4 +434,120 @@ describe('Auth', () => {
 
     expect(res.body.code).toBe('VALIDATION_FAILED');
   });
+
+  const register = (body: Record<string, unknown>) =>
+    request(app.getHttpServer()).post('/api/v1/auth/register').send(body);
+
+  it('creates an account, signs the user in and issues a refresh cookie', async () => {
+    const email = `register-${Date.now()}-${Math.floor(Math.random() * 1e6)}@stacklist.local`;
+    createdEmails.push(email);
+
+    const res = await register({ email, fullName: 'Nadia Rahman', password: 'Stacklist2026' }).expect(200);
+
+    expect(res.body.accessToken).toEqual(expect.any(String));
+    expect(res.body.expiresIn).toBe(900);
+    expect(res.body.user.email).toBe(email);
+    expect(res.body.user.fullName).toBe('Nadia Rahman');
+
+    const cookie = res.headers['set-cookie']?.[0] as string;
+    expect(cookie).toContain('stacklist_refresh=');
+    expect(cookie).toContain('HttpOnly');
+    expect(cookie).toContain('SameSite=Strict');
+  });
+
+  it('registers every self-service account as an active team member who need not reset', async () => {
+    const email = `register-role-${Date.now()}-${Math.floor(Math.random() * 1e6)}@stacklist.local`;
+    createdEmails.push(email);
+
+    const res = await register({ email, fullName: 'Role Check', password: 'Stacklist2026' }).expect(200);
+
+    expect(res.body.user.role).toBe('TEAM_MEMBER');
+    expect(res.body.user.isActive).toBe(true);
+    expect(res.body.user.mustResetPw).toBe(false);
+
+    const row = await owner.user.findUniqueOrThrow({ where: { email } });
+    expect(row.role).toBe('TEAM_MEMBER');
+    expect(row.mustResetPw).toBe(false);
+  });
+
+  it('refuses a role in the request body so nobody can sign themselves up as an admin', async () => {
+    const email = `register-escalate-${Date.now()}@stacklist.local`;
+    createdEmails.push(email);
+
+    const res = await register({
+      email,
+      fullName: 'Escalate Attempt',
+      password: 'Stacklist2026',
+      role: 'ADMIN',
+    }).expect(400);
+
+    expect(res.body.code).toBe('VALIDATION_FAILED');
+
+    const row = await owner.user.findUnique({ where: { email } });
+    expect(row).toBeNull();
+  });
+
+  it('rejects an email that is already registered', async () => {
+    const { email } = await createUser();
+
+    const res = await register({ email, fullName: 'Duplicate', password: 'Stacklist2026' }).expect(400);
+
+    expect(res.body.code).toBe('VALIDATION_FAILED');
+    expect(res.body.field).toBe('email');
+  });
+
+  it('rejects a password that fails the policy', async () => {
+    const email = `register-weak-${Date.now()}@stacklist.local`;
+    createdEmails.push(email);
+
+    const res = await register({ email, fullName: 'Weak Password', password: 'short1' }).expect(400);
+
+    expect(res.body.code).toBe('VALIDATION_FAILED');
+
+    const row = await owner.user.findUnique({ where: { email } });
+    expect(row).toBeNull();
+  });
+
+  it('rejects a malformed email', async () => {
+    const res = await register({
+      email: 'not-an-email',
+      fullName: 'Bad Email',
+      password: 'Stacklist2026',
+    }).expect(400);
+
+    expect(res.body.code).toBe('VALIDATION_FAILED');
+  });
+
+  it('lets a freshly registered user call the authenticated profile endpoint', async () => {
+    const email = `register-me-${Date.now()}-${Math.floor(Math.random() * 1e6)}@stacklist.local`;
+    createdEmails.push(email);
+
+    const { body } = await register({ email, fullName: 'Profile Check', password: 'Stacklist2026' }).expect(200);
+
+    const me = await request(app.getHttpServer())
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${body.accessToken}`)
+      .expect(200);
+
+    expect(me.body.email).toBe(email);
+  });
+
+  it('normalises the email so a different case cannot create a second account', async () => {
+    const base = `register-case-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+    createdEmails.push(`${base}@stacklist.local`);
+
+    await register({
+      email: `${base}@Stacklist.LOCAL`,
+      fullName: 'Case One',
+      password: 'Stacklist2026',
+    }).expect(200);
+
+    const res = await register({
+      email: `${base}@stacklist.local`,
+      fullName: 'Case Two',
+      password: 'Stacklist2026',
+    }).expect(400);
+
+    expect(res.body.field).toBe('email');
+  });
 });

@@ -10,8 +10,20 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from '@dnd-kit/core';
+import {
+  Alert,
+  Box,
+  Button,
+  Chip,
+  FormControl,
+  InputLabel,
+  Paper,
+  Select,
+  Stack,
+  Typography,
+} from '@mui/material';
 import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link as RouterLink, useParams } from 'react-router-dom';
 import { ApiError } from '../api/client';
 import { useBoard } from '../api/hooks';
 import {
@@ -22,6 +34,7 @@ import {
   type BoardColumn,
   type IssueStatus,
 } from '../api/types';
+import { IssueTypeIcon, PriorityIcon } from '../components/IssueBadges';
 
 function Card({
   card,
@@ -32,55 +45,91 @@ function Card({
   onMove: (card: BoardCard, to: IssueStatus) => void;
   disabled: boolean;
 }) {
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    setActivatorNodeRef,
-    isDragging,
-  } = useDraggable({ id: card.key, data: { card } });
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } = useDraggable({
+    id: card.key,
+    data: { card },
+  });
 
   const destinations = ALLOWED_TRANSITIONS[card.status];
 
   return (
-    <li
+    <Box
+      component="li"
       ref={setNodeRef}
       className={`card${isDragging ? ' dragging' : ''}`}
       data-key={card.key}
       aria-label={`${card.key} ${card.title}, ${STATUS_LABELS[card.status]}`}
       {...listeners}
+      sx={{
+        bgcolor: 'background.paper',
+        border: '1px solid',
+        borderColor: 'divider',
+        borderRadius: 1,
+        cursor: 'grab',
+        listStyle: 'none',
+        opacity: isDragging ? 0.4 : 1,
+        p: 1.25,
+        transition: 'box-shadow 0.1s ease-in-out',
+        '&:hover': { boxShadow: 3 },
+      }}
     >
-      <div className="card-head">
-        <Link to={`/issues/${card.key}`} className="key">{card.key}</Link>
-        <span className="points">{card.storyPoints ?? '—'}</span>
-      </div>
-      <p className="card-title">{card.title}</p>
+      <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 0.75 }}>
+        <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
+          <IssueTypeIcon type={card.type} />
+          <Typography
+            component={RouterLink}
+            to={`/issues/${card.key}`}
+            variant="overline"
+            sx={{ color: 'text.secondary', fontWeight: 700, lineHeight: 1.2 }}
+          >
+            {card.key}
+          </Typography>
+        </Stack>
+        <Typography variant="caption" color="text.secondary">
+          {card.storyPoints ?? '—'}
+        </Typography>
+      </Stack>
 
-      <div className="card-foot">
-        <span className="tag">{TYPE_LABELS[card.type]}</span>
-        <span className="tag">{card.priority}</span>
-        <span className="assignee">{card.assignee?.fullName ?? 'Unassigned'}</span>
-      </div>
+      <Typography variant="body2" sx={{ mb: 1 }}>
+        {card.title}
+      </Typography>
 
-      <button type="button" className="drag-handle" ref={setActivatorNodeRef} {...attributes}>
+      <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
+        <PriorityIcon priority={card.priority} />
+        <Typography variant="caption" color="text.secondary" sx={{ ml: 'auto !important' }}>
+          {card.assignee?.fullName ?? 'Unassigned'}
+        </Typography>
+      </Stack>
+
+      <Button
+        size="small"
+        variant="text"
+        ref={setActivatorNodeRef}
+        {...attributes}
+        sx={{ color: 'text.secondary', fontSize: '0.6875rem', mt: 0.75, p: 0.25 }}
+      >
         Drag {card.key}
-      </button>
+      </Button>
 
-      <div className="card-move" role="group" aria-label={`Move ${card.key}`}>
+      <Box role="group" aria-label={`Move ${card.key}`} sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mt: 0.75 }}>
         {destinations.map((to) => (
-          <button
+          <Button
             key={to}
-            type="button"
-            className="move-button"
+            size="small"
+            variant="outlined"
             disabled={disabled}
             onClick={() => onMove(card, to)}
+            sx={{ fontSize: '0.6875rem', py: 0.25, px: 0.75, minWidth: 0 }}
           >
-            <span aria-hidden="true">→</span> {STATUS_LABELS[to]}
-            <span className="sr-only"> Move {card.key} to {STATUS_LABELS[to]}</span>
-          </button>
+            <Box component="span" aria-hidden="true" sx={{ mr: 0.5 }}>→</Box>
+            {STATUS_LABELS[to]}
+            <Box component="span" sx={{ border: 0, clip: 'rect(0 0 0 0)', height: 1, m: -1, overflow: 'hidden', p: 0, position: 'absolute', width: 1 }}>
+              Move {card.key} to {STATUS_LABELS[to]}
+            </Box>
+          </Button>
         ))}
-      </div>
-    </li>
+      </Box>
+    </Box>
   );
 }
 
@@ -99,21 +148,39 @@ function Column({
   });
 
   return (
-    <section
+    <Box
+      component="section"
       ref={setNodeRef}
-      className={`column${isOver ? ' over' : ''}`}
       aria-label={column.label}
+      sx={{
+        bgcolor: isOver ? 'primary.light' : '#f1f2f4',
+        border: '1px solid',
+        borderColor: isOver ? 'primary.main' : 'transparent',
+        borderRadius: 2,
+        minHeight: 224,
+        p: 1,
+        transition: 'background 0.1s ease-in-out',
+      }}
     >
-      <h2>
-        {column.label} <span className="count">{column.cards.length}</span>
-      </h2>
-      <ul>
+      <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 1, px: 0.75 }}>
+        <Typography variant="subtitle2" color="text.secondary" sx={{ textTransform: 'uppercase' }}>
+          {column.label}
+        </Typography>
+        <Chip label={column.cards.length} size="small" sx={{ height: 18, minWidth: 24 }} />
+      </Stack>
+
+      <Box component="ul" sx={{ display: 'flex', flexDirection: 'column', gap: 1, listStyle: 'none', m: 0, p: 0 }}>
         {column.cards.map((card) => (
           <Card key={card.key} card={card} onMove={onMove} disabled={disabled} />
         ))}
-      </ul>
-      {column.cards.length === 0 && <p className="empty-column">No cards</p>}
-    </section>
+      </Box>
+
+      {column.cards.length === 0 && (
+        <Typography variant="body2" color="text.secondary" sx={{ p: 0.75 }}>
+          No cards
+        </Typography>
+      )}
+    </Box>
   );
 }
 
@@ -137,27 +204,30 @@ export function BoardPage() {
 
   const board = useBoard(key, filters);
 
-  if (board.isLoading) return <main className="board"><p>Loading board…</p></main>;
+  if (board.isLoading) {
+    return (
+      <Box component="main" sx={{ p: 3 }}>
+        <Typography color="text.secondary">Loading board…</Typography>
+      </Box>
+    );
+  }
+
   if (board.error || !board.data) {
     return (
-      <main className="board">
-        <p className="error">No project with the key {key}.</p>
-        <Link to="/projects">Back to projects</Link>
-      </main>
+      <Box component="main" sx={{ p: 3 }}>
+        <Alert severity="error">No project with the key {key}.</Alert>
+      </Box>
     );
   }
 
   if (!board.data.sprint) {
     return (
-      <main className="board">
-        <header>
-          <Link to={`/projects/${key}`} className="back">{key}</Link>
-          <h1>Board</h1>
-        </header>
-        <p className="empty">
-          No active sprint. <Link to={`/projects/${key}/sprints`}>Plan a sprint</Link> to see the board.
-        </p>
-      </main>
+      <Box component="main" sx={{ p: 3 }}>
+        <Typography variant="h1" sx={{ mb: 2 }}>Board</Typography>
+        <Alert severity="info">
+          No active sprint. Plan a sprint to see the board.
+        </Alert>
+      </Box>
     );
   }
 
@@ -226,66 +296,97 @@ export function BoardPage() {
   }
 
   return (
-    <main className="board">
-      <header>
-        <div>
-          <Link to={`/projects/${key}`} className="back">{key}</Link>
-          <h1>{sprint.name}</h1>
-          <p className="meta">
+    <Box component="main" sx={{ p: 3 }}>
+      <Stack
+        direction={{ xs: 'column', md: 'row' }}
+        spacing={2}
+        sx={{ alignItems: { md: 'flex-start' }, justifyContent: 'space-between', mb: 3 }}
+      >
+        <Box>
+          <Typography variant="h1">{sprint.name}</Typography>
+          <Typography variant="body2" color="text.secondary">
             {sprint.startDate} to {sprint.endDate} · committed {sprint.committedPoints ?? '—'} points
             {sprint.scopeAddedPoints > 0 && ` · +${sprint.scopeAddedPoints} added after start`}
-          </p>
-        </div>
+          </Typography>
+        </Box>
 
-        <div className="filters">
-          <label htmlFor="filter-assignee">
-            Assignee
-            <select id="filter-assignee" value={assignee} onChange={(e) => setAssignee(e.target.value)}>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+          <FormControl size="small" sx={{ minWidth: 150 }}>
+            <InputLabel shrink htmlFor="filter-assignee">Assignee</InputLabel>
+            <Select
+              native
+              id="filter-assignee"
+              label="Assignee"
+              value={assignee}
+              onChange={(e) => setAssignee(e.target.value)}
+            >
               <option value="">Everyone</option>
               <option value="me">Assigned to me</option>
-            </select>
-          </label>
+            </Select>
+          </FormControl>
 
-          <label htmlFor="filter-type">
-            Type
-            <select id="filter-type" value={type} onChange={(e) => setType(e.target.value)}>
+          <FormControl size="small" sx={{ minWidth: 150 }}>
+            <InputLabel shrink htmlFor="filter-type">Type</InputLabel>
+            <Select
+              native
+              id="filter-type"
+              label="Type"
+              value={type}
+              onChange={(e) => setType(e.target.value)}
+            >
               <option value="">All types</option>
               {Object.entries(TYPE_LABELS).map(([value, label]) => (
                 <option key={value} value={value}>{label}</option>
               ))}
-            </select>
-          </label>
-        </div>
-      </header>
+            </Select>
+          </FormControl>
+        </Stack>
+      </Stack>
 
       {error && (
-        <div role="alert" className="notice">
+        <Alert
+          severity="warning"
+          action={
+            reapply ? (
+              <Button color="inherit" size="small" onClick={() => void reapplyMove()}>
+                Re-apply my move
+              </Button>
+            ) : undefined
+          }
+          sx={{ mb: 2 }}
+        >
           {error}
-          {reapply && (
-            <button type="button" onClick={() => void reapplyMove()}>Re-apply my move</button>
-          )}
-        </div>
+        </Alert>
       )}
 
       <DndContext sensors={sensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
-        <div className="columns">
+        <Box
+          sx={{
+            display: 'grid',
+            gap: 1.5,
+            gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(4, 1fr)' },
+            alignItems: 'start',
+          }}
+        >
           {columns.map((column) => (
             <Column key={column.status} column={column} onMove={move} disabled={pending} />
           ))}
-        </div>
+        </Box>
 
         <DragOverlay>
           {active && (
-            <div className="card overlay" data-key={active.key}>
-              <div className="card-head">
-                <span className="key">{active.key}</span>
-                <span className="points">{active.storyPoints ?? '—'}</span>
-              </div>
-              <p className="card-title">{active.title}</p>
-            </div>
+            <Paper className="card overlay" data-key={active.key} sx={{ p: 1.25, boxShadow: 6, width: 260 }}>
+              <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', mb: 0.75 }}>
+                <IssueTypeIcon type={active.type} />
+                <Typography variant="overline" sx={{ color: 'text.secondary', fontWeight: 700 }}>
+                  {active.key}
+                </Typography>
+              </Stack>
+              <Typography variant="body2">{active.title}</Typography>
+            </Paper>
           )}
         </DragOverlay>
       </DndContext>
-    </main>
+    </Box>
   );
 }

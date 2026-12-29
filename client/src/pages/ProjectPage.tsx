@@ -11,12 +11,33 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from '@dnd-kit/core';
+import {
+  Alert,
+  Box,
+  Button,
+  CircularProgress,
+  FormControl,
+  InputLabel,
+  MenuItem,
+  Paper,
+  Select,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  TextField,
+  Typography,
+} from '@mui/material';
 import { useState, type FormEvent } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link as RouterLink, useParams } from 'react-router-dom';
 import { ApiError } from '../api/client';
 import { useBacklog, useCreateIssue, useProject, useRankIssue } from '../api/hooks';
-import { STATUS_LABELS, STORY_POINTS, TYPE_LABELS, type Issue, type IssueType } from '../api/types';
+import { STORY_POINTS, TYPE_LABELS, type Issue, type IssueType } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
+import { IssueTypeIcon, StatusLozenge } from '../components/IssueBadges';
 
 interface RankRequest {
   issueKey: string;
@@ -39,13 +60,11 @@ function BacklogRow({
   nextKey: string | null;
   onRank: (request: RankRequest) => void;
 }) {
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    setActivatorNodeRef,
-    isDragging,
-  } = useDraggable({ id: issue.key, data: { issue }, disabled: !canRank });
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } = useDraggable({
+    id: issue.key,
+    data: { issue },
+    disabled: !canRank,
+  });
 
   const { setNodeRef: setDropRef, isOver } = useDroppable({
     id: issue.key,
@@ -54,59 +73,76 @@ function BacklogRow({
   });
 
   return (
-    <tr
-      ref={(element) => {
+    <TableRow
+      ref={(element: HTMLTableRowElement | null) => {
         setNodeRef(element);
         setDropRef(element);
       }}
-      className={`${isDragging ? 'dragging' : ''} ${isOver ? 'over' : ''}`.trim() || undefined}
+      hover
       data-key={issue.key}
+      sx={{
+        opacity: isDragging ? 0.4 : 1,
+        bgcolor: isOver ? 'primary.light' : undefined,
+      }}
     >
-      <td><Link to={`/issues/${issue.key}`}>{issue.key}</Link></td>
-      <td>{issue.title}</td>
-      <td>{TYPE_LABELS[issue.type]}</td>
-      <td>{STATUS_LABELS[issue.status]}</td>
-      <td>{issue.storyPoints ?? '—'}</td>
-      <td>{issue.assignee?.fullName ?? 'Unassigned'}</td>
+      <TableCell>
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+          <IssueTypeIcon type={issue.type} />
+          <Box
+            component={RouterLink}
+            to={`/issues/${issue.key}`}
+            sx={{ color: 'primary.main', fontSize: '0.8125rem', fontWeight: 600 }}
+          >
+            {issue.key}
+          </Box>
+        </Stack>
+      </TableCell>
+      <TableCell>{issue.title}</TableCell>
+      <TableCell><StatusLozenge status={issue.status} /></TableCell>
+      <TableCell>{issue.storyPoints ?? '—'}</TableCell>
+      <TableCell>{issue.assignee?.fullName ?? 'Unassigned'}</TableCell>
 
       {canRank && (
-        <td>
-          <div className="rank-actions" role="group" aria-label={`Rank ${issue.key}`}>
-            <button
-              type="button"
-              className="drag-handle"
+        <TableCell>
+          <Box role="group" aria-label={`Rank ${issue.key}`} sx={{ display: 'flex', gap: 0.5 }}>
+            <Button
+              size="small"
+              variant="text"
               ref={setActivatorNodeRef}
               {...listeners}
               {...attributes}
+              sx={{ color: 'text.secondary', fontSize: '0.6875rem', minWidth: 0, px: 0.75 }}
             >
               Drag {issue.key}
-            </button>
-            <button
-              type="button"
-              className="move-button"
+            </Button>
+            <Button
+              size="small"
+              variant="outlined"
               disabled={pending || !previousKey}
               onClick={() => previousKey && onRank({ issueKey: issue.key, beforeKey: previousKey })}
+              sx={{ minWidth: 0, px: 1 }}
             >
-              <span aria-hidden="true">↑</span>
-              <span className="sr-only">
+              <Box component="span" aria-hidden="true">↑</Box>
+              <Box component="span" sx={{ border: 0, clip: 'rect(0 0 0 0)', height: 1, m: -1, overflow: 'hidden', p: 0, position: 'absolute', width: 1 }}>
                 Move {issue.key} above {previousKey ?? 'the first issue'}
-              </span>
-            </button>
-            <button
-              type="button"
-              className="move-button"
+              </Box>
+            </Button>
+            <Button
+              size="small"
+              variant="outlined"
               disabled={pending || !nextKey}
               onClick={() => nextKey && onRank({ issueKey: issue.key, afterKey: nextKey })}
+              sx={{ minWidth: 0, px: 1 }}
             >
-              <span aria-hidden="true">↓</span>
-              <span className="sr-only">
+              <Box component="span" aria-hidden="true">↓</Box>
+              <Box component="span" sx={{ border: 0, clip: 'rect(0 0 0 0)', height: 1, m: -1, overflow: 'hidden', p: 0, position: 'absolute', width: 1 }}>
                 Move {issue.key} below {nextKey ?? 'the last issue'}
-              </span>
-            </button>
-          </div>
-        </td>
+              </Box>
+            </Button>
+          </Box>
+        </TableCell>
       )}
-    </tr>
+    </TableRow>
   );
 }
 
@@ -201,100 +237,151 @@ export function ProjectPage() {
     );
   }
 
-  if (project.isLoading) return <main className="project"><p>Loading…</p></main>;
+  if (project.isLoading) {
+    return (
+      <Box component="main" sx={{ p: 3 }}>
+        <CircularProgress size={28} />
+      </Box>
+    );
+  }
+
   if (project.error || !project.data) {
     return (
-      <main className="project">
-        <p className="error">No project with the key {key}.</p>
-        <Link to="/projects">Back to projects</Link>
-      </main>
+      <Box component="main" sx={{ p: 3 }}>
+        <Alert severity="error">No project with the key {key}.</Alert>
+      </Box>
     );
   }
 
   const items = backlog.data?.items ?? [];
 
   return (
-    <main className="project">
-      <header>
-        <div>
-          <Link to="/projects" className="back">Projects</Link>
-          <h1>
-            <span className="key">{project.data.key}</span> {project.data.name}
-          </h1>
-          {project.data.description && <p className="description">{project.data.description}</p>}
-        </div>
-        <div className="header-actions">
-          <Link to={`/projects/${key}/members`} className="button-link">Members</Link>
-          <Link to={`/projects/${key}/board`} className="button-link">Board</Link>
-          <button type="button" onClick={() => setOpen((value) => !value)}>
+    <Box component="main" sx={{ maxWidth: 1152, mx: 'auto', p: 3 }}>
+      <Stack
+        direction={{ xs: 'column', sm: 'row' }}
+        spacing={2}
+        sx={{ alignItems: { sm: 'flex-start' }, justifyContent: 'space-between', mb: 3 }}
+      >
+        <Box>
+          <Typography variant="h1">
+            <Box component="span" sx={{ color: 'text.secondary', fontSize: '0.875rem', mr: 1 }}>
+              {project.data.key}
+            </Box>
+            {project.data.name}
+          </Typography>
+          {project.data.description && (
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+              {project.data.description}
+            </Typography>
+          )}
+        </Box>
+
+        <Stack direction="row" spacing={1}>
+          <Button component={RouterLink} to={`/projects/${key}/members`} variant="outlined">
+            Members
+          </Button>
+          <Button component={RouterLink} to={`/projects/${key}/board`} variant="outlined">
+            Board
+          </Button>
+          <Button onClick={() => setOpen((value) => !value)}>
             {open ? 'Cancel' : 'New issue'}
-          </button>
-        </div>
-      </header>
+          </Button>
+        </Stack>
+      </Stack>
 
       {open && (
-        <form className="new-issue" onSubmit={handleCreate}>
-          <label htmlFor="issue-type">Type</label>
-          <select id="issue-type" value={type} onChange={(e) => setType(e.target.value as IssueType)}>
-            {Object.entries(TYPE_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>{label}</option>
-            ))}
-          </select>
+        <Paper component="form" onSubmit={handleCreate} sx={{ mb: 3, p: 2.5 }}>
+          <Stack spacing={2}>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+              <FormControl size="small" sx={{ minWidth: 160 }}>
+                <InputLabel id="issue-type-label">Type</InputLabel>
+                <Select
+                  labelId="issue-type-label"
+                  id="issue-type"
+                  label="Type"
+                  value={type}
+                  onChange={(e) => setType(e.target.value as IssueType)}
+                >
+                  {Object.entries(TYPE_LABELS).map(([value, label]) => (
+                    <MenuItem key={value} value={value}>{label}</MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
 
-          <label htmlFor="issue-title">Title</label>
-          <input
-            id="issue-title"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            required
-            maxLength={200}
-          />
+              <TextField
+                id="issue-title"
+                label="Title"
+                size="small"
+                fullWidth
+                required
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                slotProps={{ htmlInput: { maxLength: 200 } }}
+              />
 
-          <label htmlFor="issue-points">Story points</label>
-          <select id="issue-points" value={storyPoints} onChange={(e) => setStoryPoints(e.target.value)}>
-            <option value="">Unestimated</option>
-            {STORY_POINTS.map((points) => (
-              <option key={points} value={points}>{points}</option>
-            ))}
-          </select>
+              <FormControl size="small" sx={{ minWidth: 160 }}>
+                <InputLabel id="issue-points-label">Story points</InputLabel>
+                <Select
+                  labelId="issue-points-label"
+                  id="issue-points"
+                  label="Story points"
+                  value={storyPoints}
+                  onChange={(e) => setStoryPoints(e.target.value)}
+                >
+                  <MenuItem value="">Unestimated</MenuItem>
+                  {STORY_POINTS.map((points) => (
+                    <MenuItem key={points} value={String(points)}>{points}</MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            </Stack>
 
-          {formError && <p role="alert" className="error">{formError}</p>}
+            {formError && <Alert severity="error">{formError}</Alert>}
 
-          <button type="submit" disabled={createIssue.isPending}>
-            {createIssue.isPending ? 'Creating…' : 'Create issue'}
-          </button>
-        </form>
+            <Box>
+              <Button type="submit" disabled={createIssue.isPending}>
+                {createIssue.isPending ? 'Creating…' : 'Create issue'}
+              </Button>
+            </Box>
+          </Stack>
+        </Paper>
       )}
 
-      <section>
-        <h2>Backlog <span className="count">{backlog.data?.total ?? 0}</span></h2>
+      <Typography variant="h2" sx={{ mb: 1.5 }}>
+        Backlog{' '}
+        <Box component="span" sx={{ color: 'text.secondary', fontWeight: 400 }}>
+          {backlog.data?.total ?? 0}
+        </Box>
+      </Typography>
 
-        {backlog.isLoading && <p>Loading backlog…</p>}
+      {backlog.isLoading && <CircularProgress size={24} />}
 
-        {backlog.data && backlog.data.items.length === 0 && <p>The backlog is empty.</p>}
+      {backlog.data && backlog.data.items.length === 0 && (
+        <Typography color="text.secondary">The backlog is empty.</Typography>
+      )}
 
-        {rankError && <p role="alert" className="error">{rankError}</p>}
+      {rankError && <Alert severity="error" sx={{ mb: 2 }}>{rankError}</Alert>}
 
-        {items.length > 0 && (
-          <DndContext
-            sensors={sensors}
-            collisionDetection={closestCenter}
-            onDragStart={handleDragStart}
-            onDragEnd={handleDragEnd}
-          >
-            <table className="backlog">
-              <thead>
-                <tr>
-                  <th scope="col">Key</th>
-                  <th scope="col">Title</th>
-                  <th scope="col">Type</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Points</th>
-                  <th scope="col">Assignee</th>
-                  {canRank && <th scope="col">Rank</th>}
-                </tr>
-              </thead>
-              <tbody>
+      {items.length > 0 && (
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          onDragStart={handleDragStart}
+          onDragEnd={handleDragEnd}
+        >
+          <TableContainer component={Paper}>
+            <Table className="backlog">
+              <TableHead>
+                <TableRow>
+                  <TableCell>Key</TableCell>
+                  <TableCell>Title</TableCell>
+                  <TableCell>Status</TableCell>
+                  <TableCell>Points</TableCell>
+                  <TableCell>Assignee</TableCell>
+                  {canRank && <TableCell>Rank</TableCell>}
+                </TableRow>
+              </TableHead>
+              <TableBody>
                 {items.map((issue, index) => (
                   <BacklogRow
                     key={issue.key}
@@ -306,23 +393,25 @@ export function ProjectPage() {
                     onRank={(request) => void handleRank(request)}
                   />
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
+          </TableContainer>
 
-            <DragOverlay>
-              {active && (
-                <div className="card overlay" data-key={active.key}>
-                  <div className="card-head">
-                    <span className="key">{active.key}</span>
-                    <span className="points">{active.storyPoints ?? '—'}</span>
-                  </div>
-                  <p className="card-title">{active.title}</p>
-                </div>
-              )}
-            </DragOverlay>
-          </DndContext>
-        )}
-      </section>
-    </main>
+          <DragOverlay>
+            {active && (
+              <Paper className="card overlay" data-key={active.key} sx={{ boxShadow: 6, p: 1.25, width: 300 }}>
+                <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                  <IssueTypeIcon type={active.type} />
+                  <Typography variant="overline" sx={{ color: 'text.secondary', fontWeight: 700 }}>
+                    {active.key}
+                  </Typography>
+                </Stack>
+                <Typography variant="body2">{active.title}</Typography>
+              </Paper>
+            )}
+          </DragOverlay>
+        </DndContext>
+      )}
+    </Box>
   );
 }

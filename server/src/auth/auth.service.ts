@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { problems } from '../common/problem-details.exception';
 import { PrismaService } from '../prisma/prisma.module';
-import type { ChangePasswordDto, CreateUserDto, LoginDto, UpdateProfileDto, UpdateUserDto } from './dto/auth.dto';
+import type { ChangePasswordDto, CreateUserDto, LoginDto, RegisterDto, UpdateProfileDto, UpdateUserDto } from './dto/auth.dto';
 import { LoginLockoutService } from './login-lockout.service';
 import { PasswordService } from './password.service';
 import { TokenService, type IssuedTokens } from './token.service';
@@ -159,6 +159,30 @@ export class AuthService {
     });
 
     return toUserResponse(user);
+  }
+
+  async register(dto: RegisterDto): Promise<AuthResult> {
+    const email = dto.email.trim().toLowerCase();
+
+    const existing = await this.prisma.user.findUnique({ where: { email } });
+    if (existing) {
+      throw problems.validation('That email is already registered.', { field: 'email' });
+    }
+
+    const passwordHash = await this.passwords.hash(dto.password);
+
+    const user = await this.prisma.user.create({
+      data: {
+        email,
+        fullName: dto.fullName.trim(),
+        passwordHash,
+        role: 'TEAM_MEMBER',
+        mustResetPw: false,
+      },
+    });
+
+    const tokens = await this.tokens.issue(user.id, user.email, user.role);
+    return { ...tokens, user: toUserResponse(user) };
   }
 
   async updateUser(id: bigint, dto: UpdateUserDto, actingUserId: bigint) {

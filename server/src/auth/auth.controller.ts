@@ -31,6 +31,7 @@ import {
   LoginDto,
   LoginResponse,
   RefreshDto,
+  RegisterDto,
   UpdateProfileDto,
   UpdateUserDto,
   UserResponse,
@@ -67,6 +68,26 @@ export class AuthController {
     if (!allowed) throw problems.rateLimited(retryAfterSeconds);
 
     const result = await this.auth.login(dto);
+    this.setRefreshCookie(res, result.refreshToken);
+    return withoutRefreshToken(result);
+  }
+
+  @Public()
+  @Post('register')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Create an account and sign in' })
+  @ApiResponse({ status: 200, type: LoginResponse })
+  @ApiResponse({ status: 400, description: 'VALIDATION_FAILED — email already registered or password too weak' })
+  @ApiResponse({ status: 429, description: 'RATE_LIMITED per IP' })
+  async register(
+    @Body() dto: RegisterDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<Omit<AuthResult, 'refreshToken'>> {
+    const { allowed, retryAfterSeconds } = this.rateLimit.consume(clientIp(req));
+    if (!allowed) throw problems.rateLimited(retryAfterSeconds);
+
+    const result = await this.auth.register(dto);
     this.setRefreshCookie(res, result.refreshToken);
     return withoutRefreshToken(result);
   }

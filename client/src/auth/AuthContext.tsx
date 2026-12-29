@@ -15,6 +15,7 @@ interface AuthContextValue {
   isReady: boolean;
   isLoading: boolean;
   login: (email: string, password: string) => Promise<User>;
+  register: (fullName: string, email: string, password: string) => Promise<User>;
   logout: () => Promise<void>;
   clearMustResetPw: () => void;
 }
@@ -81,6 +82,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const register = useCallback(async (fullName: string, email: string, password: string) => {
+    setIsLoading(true);
+    try {
+      const result = await apiRequest<LoginResponse>('/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({ fullName, email, password }),
+      });
+      setAccessToken(result.accessToken);
+      setUser(result.user);
+      return result.user;
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       await apiRequest<void>('/auth/logout', { method: 'POST' });
@@ -95,8 +111,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ user, isReady, isLoading, login, logout, clearMustResetPw }),
-    [user, isReady, isLoading, login, logout, clearMustResetPw],
+    () => ({ user, isReady, isLoading, login, register, logout, clearMustResetPw }),
+    [user, isReady, isLoading, login, register, logout, clearMustResetPw],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

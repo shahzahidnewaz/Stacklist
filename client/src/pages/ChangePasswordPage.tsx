@@ -1,3 +1,4 @@
+import { Alert, Box, Button, Paper, Stack, TextField, Typography } from '@mui/material';
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ApiError, apiRequest } from '../api/client';
@@ -31,40 +32,51 @@ export function ChangePasswordPage() {
   }
 
   return (
-    <main className="login">
-      <h1>Set a new password</h1>
-      {user?.mustResetPw && <p>Your account still uses a temporary password.</p>}
+    <Box component="main" sx={{ maxWidth: 460, mx: 'auto', p: 3 }}>
+      <Paper sx={{ p: 4 }}>
+        <Typography variant="h1" sx={{ mb: 1 }}>Set a new password</Typography>
+        {user?.mustResetPw && (
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            Your account still uses a temporary password.
+          </Typography>
+        )}
 
-      <form onSubmit={handleSubmit}>
-        <label htmlFor="current-password">Current password</label>
-        <input
-          id="current-password"
-          type="password"
-          autoComplete="current-password"
-          required
-          value={currentPassword}
-          onChange={(e) => setCurrentPassword(e.target.value)}
-        />
+        <Stack component="form" spacing={2} onSubmit={handleSubmit}>
+          <TextField
+            id="current-password"
+            label="Current password"
+            type="password"
+            autoComplete="current-password"
+            required
+            fullWidth
+            value={currentPassword}
+            onChange={(e) => setCurrentPassword(e.target.value)}
+          />
 
-        <label htmlFor="new-password">New password</label>
-        <input
-          id="new-password"
-          type="password"
-          autoComplete="new-password"
-          required
-          minLength={8}
-          maxLength={64}
-          value={newPassword}
-          onChange={(e) => setNewPassword(e.target.value)}
-        />
-        <p className="hint">8-64 characters, with at least one letter and one digit.</p>
+          <Box>
+            <TextField
+              id="new-password"
+              label="New password"
+              type="password"
+              autoComplete="new-password"
+              required
+              fullWidth
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              slotProps={{ htmlInput: { minLength: 8, maxLength: 64 } }}
+            />
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+              8-64 characters, with at least one letter and one digit.
+            </Typography>
+          </Box>
 
-        {error && <p role="alert" className="error">{error}</p>}
+          {error && <Alert severity="error">{error}</Alert>}
 
-        <button type="submit" disabled={pending}>
-          {pending ? 'Saving…' : 'Save password'}
-        </button>
-      </form>
-    </main>
+          <Button type="submit" size="large" disabled={pending}>
+            {pending ? 'Saving…' : 'Save password'}
+          </Button>
+        </Stack>
+      </Paper>
+    </Box>
   );
 }

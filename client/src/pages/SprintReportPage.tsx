@@ -1,4 +1,5 @@
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Alert, Box, Button, CircularProgress, Grid, Paper, Stack, Typography } from '@mui/material';
+import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
 import {
   CartesianGrid,
   Legend,
@@ -17,13 +18,20 @@ export function SprintReportPage() {
   const report = useSprintReport(id);
   const burndown = useBurndown(id);
 
-  if (report.isLoading) return <main className="sprint-report"><p>Loading report…</p></main>;
+  if (report.isLoading) {
+    return (
+      <Box component="main" sx={{ p: 3 }}>
+        <CircularProgress size={28} />
+      </Box>
+    );
+  }
+
   if (report.error || !report.data) {
     return (
-      <main className="sprint-report">
-        <p className="error">No sprint with that id.</p>
-        <Link to="/projects">Back to projects</Link>
-      </main>
+      <Box component="main" sx={{ p: 3 }}>
+        <Alert severity="error" sx={{ mb: 2 }}>No sprint with that id.</Alert>
+        <Button component={RouterLink} to="/projects" variant="outlined">Back to projects</Button>
+      </Box>
     );
   }
 
@@ -38,37 +46,57 @@ export function SprintReportPage() {
       ideal: Math.round((chart.ideal[index]?.remainingPoints ?? 0) * 100) / 100,
     })) ?? [];
 
+  const stats = [
+    { label: 'Committed', value: data.committedPoints },
+    { label: 'Completed', value: data.completedPoints },
+    { label: 'Completion', value: `${data.completionPercent}%` },
+    { label: 'Issues done', value: data.issuesCompleted },
+    { label: 'Not done', value: data.issuesNotCompleted },
+    { label: 'Added after start', value: data.issuesAddedAfterStart },
+  ];
+
   return (
-    <main className="sprint-report">
-      <header>
-        <div>
-          <button type="button" className="back" onClick={() => navigate(-1)}>Back</button>
-          <h1>{data.sprint.name}</h1>
-          {data.sprint.goal && <p className="description">{data.sprint.goal}</p>}
-          <p className="meta">{data.sprint.startDate} to {data.sprint.endDate}</p>
-        </div>
-      </header>
+    <Box component="main" sx={{ p: 3 }}>
+      <Stack direction="row" spacing={2} sx={{ alignItems: 'flex-start', justifyContent: 'space-between', mb: 3 }}>
+        <Box>
+          <Typography variant="h1">{data.sprint.name}</Typography>
+          {data.sprint.goal && (
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+              {data.sprint.goal}
+            </Typography>
+          )}
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
+            {data.sprint.startDate} to {data.sprint.endDate}
+          </Typography>
+        </Box>
+        <Button variant="outlined" onClick={() => navigate(-1)}>Back</Button>
+      </Stack>
 
-      <section className="summary">
-        <div className="stat"><span className="stat-value">{data.committedPoints}</span><span>Committed</span></div>
-        <div className="stat"><span className="stat-value">{data.completedPoints}</span><span>Completed</span></div>
-        <div className="stat"><span className="stat-value">{data.completionPercent}%</span><span>Completion</span></div>
-        <div className="stat"><span className="stat-value">{data.issuesCompleted}</span><span>Issues done</span></div>
-        <div className="stat"><span className="stat-value">{data.issuesNotCompleted}</span><span>Not done</span></div>
-        <div className="stat"><span className="stat-value">{data.issuesAddedAfterStart}</span><span>Added after start</span></div>
-      </section>
+      <Grid container spacing={2} sx={{ mb: 3 }}>
+        {stats.map((stat) => (
+          <Grid key={stat.label} size={{ xs: 6, sm: 4, md: 2 }}>
+            <Paper sx={{ p: 2 }}>
+              <Typography variant="h1" sx={{ mb: 0.25 }}>{stat.value}</Typography>
+              <Typography variant="subtitle2" color="text.secondary" sx={{ textTransform: 'uppercase' }}>
+                {stat.label}
+              </Typography>
+            </Paper>
+          </Grid>
+        ))}
+      </Grid>
 
-      <section className="widget">
-        <h2>Burndown</h2>
-        {!chart && <p className="empty-column">Loading chart…</p>}
+      <Paper sx={{ p: 2.5 }}>
+        <Typography variant="h2" sx={{ mb: 2 }}>Burndown</Typography>
+
+        {!chart && <Typography color="text.secondary">Loading chart…</Typography>}
 
         {chart && (
-          <div className="burndown-chart" role="img" aria-label={`Burndown for ${chart.sprint.name}`}>
+          <Box role="img" aria-label={`Burndown for ${chart.sprint.name}`} sx={{ height: 260, width: '100%' }}>
             <ResponsiveContainer width="100%" height={260}>
               <LineChart data={series} margin={{ top: 8, right: 16, bottom: 8, left: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                <XAxis dataKey="day" tick={{ fontSize: 12, fill: 'var(--muted)' }} />
-                <YAxis tick={{ fontSize: 12, fill: 'var(--muted)' }} allowDecimals={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#dcdfe4" />
+                <XAxis dataKey="day" tick={{ fontSize: 12, fill: '#626f86' }} />
+                <YAxis tick={{ fontSize: 12, fill: '#626f86' }} allowDecimals={false} />
                 <Tooltip
                   formatter={(value: number, name: string) => [`${value} points`, name]}
                   labelFormatter={(label: string, payload) =>
@@ -80,7 +108,7 @@ export function SprintReportPage() {
                   type="monotone"
                   dataKey="ideal"
                   name="Ideal"
-                  stroke="var(--muted)"
+                  stroke="#626f86"
                   strokeDasharray="4 4"
                   dot={false}
                   strokeWidth={1.5}
@@ -90,22 +118,22 @@ export function SprintReportPage() {
                   type="monotone"
                   dataKey="remaining"
                   name="Remaining"
-                  stroke="var(--accent)"
+                  stroke="#0c66e4"
                   strokeWidth={2.5}
                   dot={{ r: 2.5 }}
                   isAnimationActive={false}
                 />
               </LineChart>
             </ResponsiveContainer>
-          </div>
+          </Box>
         )}
 
         {chart && (
-          <p className="meta">
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
             {chart.totalDays} days · {chart.sprint.committedPoints} points planned at start.
-          </p>
+          </Typography>
         )}
-      </section>
-    </main>
+      </Paper>
+    </Box>
   );
 }

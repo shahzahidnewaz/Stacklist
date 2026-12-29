@@ -1,5 +1,22 @@
+import {
+  Alert,
+  Box,
+  Button,
+  CircularProgress,
+  FormControl,
+  MenuItem,
+  Paper,
+  Select,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Typography,
+} from '@mui/material';
 import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link as RouterLink, useParams } from 'react-router-dom';
 import { ApiError } from '../api/client';
 import { useProject, useUpdateMemberFunction } from '../api/hooks';
 import type { MemberFunction, ProjectMember } from '../api/types';
@@ -10,13 +27,20 @@ export function MembersPage() {
   const updateFunction = useUpdateMemberFunction(key ?? '');
   const [error, setError] = useState<string | null>(null);
 
-  if (project.isLoading) return <main className="members"><p>Loading…</p></main>;
+  if (project.isLoading) {
+    return (
+      <Box component="main" sx={{ p: 3 }}>
+        <CircularProgress size={28} />
+      </Box>
+    );
+  }
+
   if (project.error || !project.data) {
     return (
-      <main className="members">
-        <p className="error">No project with the key {key}.</p>
-        <Link to="/projects">Back to projects</Link>
-      </main>
+      <Box component="main" sx={{ p: 3 }}>
+        <Alert severity="error" sx={{ mb: 2 }}>No project with the key {key}.</Alert>
+        <Button component={RouterLink} to="/projects" variant="outlined">Back to projects</Button>
+      </Box>
     );
   }
 
@@ -34,53 +58,52 @@ export function MembersPage() {
   }
 
   return (
-    <main className="members">
-      <header>
-        <div>
-          <Link to={`/projects/${key}`} className="back">{key}</Link>
-          <h1>Members</h1>
-          <p className="description">
-            A QA member may send an issue back from In Review or verify it as Done.
-            Everyone else is a Developer.
-          </p>
-        </div>
-      </header>
+    <Box component="main" sx={{ maxWidth: 1152, mx: 'auto', p: 3 }}>
+      <Box sx={{ mb: 3 }}>
+        <Typography variant="h1">Members</Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+          A QA member may send an issue back from In Review or verify it as Done.
+          Everyone else is a Developer.
+        </Typography>
+      </Box>
 
-      {error && <p role="alert" className="error">{error}</p>}
+      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
-      <table className="backlog">
-        <thead>
-          <tr>
-            <th scope="col">Name</th>
-            <th scope="col">Email</th>
-            <th scope="col">System role</th>
-            <th scope="col">Function</th>
-          </tr>
-        </thead>
-        <tbody>
-          {project.data.members.map((member) => (
-            <tr key={member.id}>
-              <td>{member.fullName}</td>
-              <td>{member.email}</td>
-              <td>{member.role}</td>
-              <td>
-                <label htmlFor={`fn-${member.id}`} className="sr-only">
-                  Function for {member.fullName}
-                </label>
-                <select
-                  id={`fn-${member.id}`}
-                  value={member.function}
-                  onChange={(e) => void change(member, e.target.value as MemberFunction)}
-                  disabled={member.id === project.data?.manager.id || updateFunction.isPending}
-                >
-                  <option value="DEVELOPER">Developer</option>
-                  <option value="QA">QA</option>
-                </select>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </main>
+      <TableContainer component={Paper}>
+        <Table className="backlog">
+          <TableHead>
+            <TableRow>
+              <TableCell>Name</TableCell>
+              <TableCell>Email</TableCell>
+              <TableCell>System role</TableCell>
+              <TableCell>Function</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {project.data.members.map((member) => (
+              <TableRow key={member.id} hover>
+                <TableCell>{member.fullName}</TableCell>
+                <TableCell>{member.email}</TableCell>
+                <TableCell>{member.role}</TableCell>
+                <TableCell>
+                  <FormControl size="small" sx={{ minWidth: 150 }}>
+                    <Select
+                      id={`fn-${member.id}`}
+                      inputProps={{ 'aria-label': `Function for ${member.fullName}` }}
+                      value={member.function}
+                      onChange={(e) => void change(member, e.target.value as MemberFunction)}
+                      disabled={member.id === project.data?.manager.id || updateFunction.isPending}
+                    >
+                      <MenuItem value="DEVELOPER">Developer</MenuItem>
+                      <MenuItem value="QA">QA</MenuItem>
+                    </Select>
+                  </FormControl>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </TableContainer>
+    </Box>
   );
 }

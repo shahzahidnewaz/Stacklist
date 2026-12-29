@@ -15,6 +15,25 @@ export class LoginDto {
   password!: string;
 }
 
+export class RegisterDto {
+  @ApiProperty({ example: 'nadia@stacklist.local' })
+  @IsEmail()
+  @MaxLength(254)
+  email!: string;
+
+  @ApiProperty({ example: 'Nadia Rahman' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(120)
+  fullName!: string;
+
+  @ApiProperty({ example: 'Stacklist2026', description: '8-64 characters, at least one letter and one digit.' })
+  @IsString()
+  @MinLength(8)
+  @MaxLength(64)
+  password!: string;
+}
+
 export class RefreshDto {
   @ApiProperty({ required: false, description: 'Only needed by clients that cannot send cookies.' })
   @IsOptional()
