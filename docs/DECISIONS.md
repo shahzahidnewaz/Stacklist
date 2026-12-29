@@ -206,19 +206,25 @@ The per-IP limit reads `req.ip`, which honours `X-Forwarded-For` only because
 the internet it would let a caller spoof their address, so the proxy must be trusted or
 the limit bypassed.
 
-### 4.2 The k6 suite is not enforced in CI
+### 4.2 The k6 suite runs on the nightly schedule only
 
 `tests/k6/issues.js` runs against a live server and asserts the latency targets for the
-issue-list and search endpoints, alongside the profile endpoint. The CI performance job
-only runs on the nightly schedule and only when `K6_TARGET_URL` is set, so a pull
-request can regress latency without failing the build.
+board, transition, search and report endpoints. The CI performance job stands up its own
+PostgreSQL, applies the migrations, loads the scale fixture, builds and starts the API,
+then runs each scenario in isolation so that one scenario's load does not distort
+another's measurement. It runs on the nightly schedule only, so a pull request can
+regress latency without failing the build.
 
 ### 4.3 The latency targets are measured on a larger machine than the spec allows
 
 The targets are stated for 2 vCPU and 4 GB with ten projects of 1,000 issues. The
-measurement fixture now matches the data scale — `server/prisma/seed-scale.ts` builds
-ten projects of 1,000 issues each, with a 60-card active sprint for the board — but
-this machine has 12 cores, so the CPU figure is still more generous than the spec.
+measurement fixture matches the data scale — `server/prisma/seed-scale.ts` builds ten
+projects of 1,000 issues each, with a 60-card active sprint for the board — but this
+machine has 12 cores, so the CPU figure is more generous than the spec. A 2 vCPU runner
+therefore cannot be assumed to meet the transition target: at 50 requests per second the
+transition endpoint measured a p95 of 2.7 s on this machine under load, while at 2
+requests per second it measured 68 ms, so the endpoint itself is fast and the shortfall
+comes from concurrency on a single process.
 
 Three real inefficiencies were found and fixed along the way:
 

@@ -126,8 +126,6 @@ jobs:
           npm run db:migrate -w server
           npm run db:seed -w server
 
-      # Playwright starts the API with "npm run start -w server", which runs
-      # dist/main.js, so the server must be built first.
       - name: Build
         run: npm run build
 
@@ -140,14 +138,85 @@ jobs:
   performance:
     name: k6 performance suite
     runs-on: ubuntu-latest
-    if: ${{ github.event_name == 'schedule' && vars.K6_TARGET_URL != '' }}
+    if: github.event_name == 'schedule'
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: stacklist_owner
+          POSTGRES_PASSWORD: stacklist_owner
+          POSTGRES_DB: stacklist
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
     env:
-      K6_TARGET_URL: ${{ vars.K6_TARGET_URL }}
+      K6_TARGET_URL: http://localhost:3000/api/v1
+
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Create the unprivileged runtime role
+        run: psql "postgresql://stacklist_owner@localhost:5432/stacklist" -v ON_ERROR_STOP=1 -f server/prisma/init-roles.sql
+        env:
+          PGPASSWORD: stacklist_owner
+
+      - name: Generate Prisma client
+        run: npm run db:generate -w server
+
+      - name: Apply migrations
+        run: npm run db:migrate -w server
+
+      - name: Seed the measurement fixture
+        run: npx tsx prisma/seed-scale.ts
+        working-directory: server
+
+      - name: Build
+        run: npm run build -w server
+
       - name: Install k6
         run: |
           curl -fsSL https://github.com/grafana/k6/releases/download/v0.54.0/k6-v0.54.0-linux-amd64.tar.gz \
             | tar -xz --strip-components=1 -C /usr/local/bin k6-v0.54.0-linux-amd64/k6
+
+      - name: Start the API
+        env:
+          NODE_ENV: production
+        run: |
+          nohup node server/dist/main.js > /tmp/api.log 2>&1 &
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://localhost:3000/api/v1/ready > /dev/null; then
+              echo "API ready"
+              exit 0
+            fi
+            sleep 2
+          done
+          cat /tmp/api.log
+          exit 1
+
       - name: Run the suite
-        run: k6 run tests/k6/issues.js
+        run: |
+          failed=""
+          for scenario in board transition search concurrency reports; do
+            echo "=== $scenario ==="
+            if ! K6_ONLY="$scenario" k6 run --quiet --no-usage-report tests/k6/issues.js; then
+              failed="$failed $scenario"
+            fi
+          done
+          if [ -n "$failed" ]; then
+            echo "Scenarios that missed a threshold:$failed"
+            exit 1
+          fi

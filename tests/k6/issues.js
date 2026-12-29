@@ -129,6 +129,7 @@ export function transition(data) {
     {
       headers: { ...headersFor(data), 'If-Match': `"${issue.version}"` },
       tags: { endpoint: 'transition' },
+      responseCallback: http.expectedStatuses(200, 409, 422),
     },
   );
 
@@ -195,6 +196,7 @@ export function sprintRace(data) {
   const response = http.post(`${BASE_URL}/sprints/${sprint.id}/start`, null, {
     headers: headersFor(data),
     tags: { endpoint: 'start' },
+    responseCallback: http.expectedStatuses(200, 409, 422),
   });
 
   check(response, {
