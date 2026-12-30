@@ -3,7 +3,6 @@ import { apiRequest } from './client';
 import type {
   ActivityEntry,
   Attachment,
-  BoardConfig,
   Burndown,
   ChatThread,
   ChecklistItem,
@@ -11,7 +10,6 @@ import type {
   Dashboard,
   Epic,
   EpicDetail,
-  Feedback,
   Invitation,
   Issue,
   IssueLink,
@@ -20,7 +18,6 @@ import type {
   Organization,
   OrganizationDetail,
   Page,
-  Problem,
   Project,
   ProjectInvitation,
   ProjectMember,
@@ -30,7 +27,6 @@ import type {
   SprintCompleteResult,
   SprintDetail,
   SprintReport,
-  TeamReport,
   TimeLog,
 } from './types';
 
@@ -539,14 +535,6 @@ export function useDashboard(filters: { project?: string; sprint?: string; membe
   });
 }
 
-export function useTeamReport(projectKey: string | undefined) {
-  return useQuery({
-    queryKey: ['team-report', projectKey],
-    queryFn: () => apiRequest<TeamReport>(`/projects/${projectKey}/team-report`),
-    enabled: Boolean(projectKey),
-  });
-}
-
 export function useEpics(projectKey: string | undefined) {
   return useQuery({
     queryKey: ['epics', projectKey],
@@ -692,62 +680,6 @@ export function useNotificationActions() {
   };
 }
 
-export function useProblems(projectKey: string | undefined) {
-  return useQuery({
-    queryKey: ['problems', projectKey],
-    queryFn: () => apiRequest<Problem[]>(`/projects/${projectKey}/problems`),
-    enabled: Boolean(projectKey),
-  });
-}
-
-export function useProblemActions(projectKey: string) {
-  const queryClient = useQueryClient();
-  const invalidate = () => void queryClient.invalidateQueries({ queryKey: ['problems', projectKey] });
-
-  return {
-    create: useMutation({
-      mutationFn: (body: { title: string; details?: string; assigneeId?: string; issueKey?: string }) =>
-        apiRequest(`/projects/${projectKey}/problems`, {
-          method: 'POST',
-          body: JSON.stringify(body),
-        }),
-      onSuccess: invalidate,
-    }),
-    resolve: useMutation({
-      mutationFn: ({ id, resolution }: { id: string; resolution?: string }) =>
-        apiRequest(`/projects/${projectKey}/problems/${id}/resolve`, {
-          method: 'POST',
-          body: JSON.stringify({ resolution }),
-        }),
-      onSuccess: invalidate,
-    }),
-  };
-}
-
-export function useFeedback(projectKey: string | undefined) {
-  return useQuery({
-    queryKey: ['feedback', projectKey],
-    queryFn: () => apiRequest<Feedback[]>(`/projects/${projectKey}/feedback`),
-    enabled: Boolean(projectKey),
-  });
-}
-
-export function useFeedbackActions(projectKey: string) {
-  const queryClient = useQueryClient();
-  const invalidate = () => void queryClient.invalidateQueries({ queryKey: ['feedback', projectKey] });
-
-  return {
-    create: useMutation({
-      mutationFn: (body: { kind: string; body: string }) =>
-        apiRequest(`/projects/${projectKey}/feedback`, {
-          method: 'POST',
-          body: JSON.stringify(body),
-        }),
-      onSuccess: invalidate,
-    }),
-  };
-}
-
 export function useOrganizations() {
   return useQuery({
     queryKey: ['organizations'],
@@ -831,29 +763,6 @@ export function useInvitationActions(projectKey: string) {
       mutationFn: (id: string) =>
         apiRequest(`/projects/${projectKey}/invitations/${id}`, { method: 'DELETE' }),
       onSuccess: invalidate,
-    }),
-  };
-}
-
-export function useBoardConfig(projectKey: string | undefined) {
-  return useQuery({
-    queryKey: ['board-config', projectKey],
-    queryFn: () => apiRequest<BoardConfig>(`/projects/${projectKey}/board-config`),
-    enabled: Boolean(projectKey),
-  });
-}
-
-export function useBoardConfigActions(projectKey: string) {
-  const queryClient = useQueryClient();
-
-  return {
-    save: useMutation({
-      mutationFn: (config: Record<string, unknown>) =>
-        apiRequest(`/projects/${projectKey}/board-config`, {
-          method: 'PUT',
-          body: JSON.stringify({ config }),
-        }),
-      onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['board-config', projectKey] }),
     }),
   };
 }

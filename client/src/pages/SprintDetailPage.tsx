@@ -41,7 +41,7 @@ export function SprintDetailPage() {
 
   if (sprint.isLoading) {
     return (
-      <main className="mx-auto w-full max-w-6xl p-6">
+      <main className="mx-auto w-full max-w-[1400px] px-4 py-6 lg:px-8">
         <Skeleton className="mb-4 h-9 w-64" />
         <Skeleton className="h-64 w-full" />
       </main>
@@ -50,7 +50,7 @@ export function SprintDetailPage() {
 
   if (sprint.error || !sprint.data) {
     return (
-      <main className="mx-auto w-full max-w-6xl p-6">
+      <main className="mx-auto w-full max-w-[1400px] px-4 py-6 lg:px-8">
         <Alert variant="destructive">
           <AlertDescription>No sprint with that id.</AlertDescription>
         </Alert>
@@ -78,7 +78,7 @@ export function SprintDetailPage() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-6xl p-6">
+    <main className="mx-auto w-full max-w-[1400px] px-4 py-6 lg:px-8">
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-semibold">{data.name}</h1>
         <Badge variant="secondary" className="uppercase">{data.status}</Badge>
@@ -103,7 +103,7 @@ export function SprintDetailPage() {
           { label: 'Unestimated', value: data.unestimatedCount },
           { label: 'Carried out', value: carriedOut.length },
         ].map((tile) => (
-          <div key={tile.label} className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
+          <div key={tile.label} className="rounded-lg border border-border bg-card p-4">
             <p className="text-sm font-medium text-muted-foreground">{tile.label}</p>
             <p className="mt-1 text-2xl font-bold tabular-nums">{tile.value}</p>
           </div>

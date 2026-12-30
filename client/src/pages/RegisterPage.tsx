@@ -5,7 +5,7 @@ import { ApiError } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { Alert, AlertDescription } from '../components/ui/alert';
 import { Button } from '../components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
+import { Card, CardContent } from '../components/ui/card';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 
@@ -49,92 +49,102 @@ export function RegisterPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-background p-4">
-      <Card className="w-full max-w-sm">
-        <CardHeader className="text-center">
-          <CardTitle className="text-2xl">Create your account</CardTitle>
-          <CardDescription>You will join as a team member.</CardDescription>
-        </CardHeader>
+    <main className="flex min-h-screen flex-col items-center justify-center bg-background p-4">
+      <div className="w-full max-w-sm">
+        <div className="mb-6 flex flex-col items-center gap-3 text-center">
+          <span
+            aria-hidden
+            className="flex size-10 items-center justify-center rounded-lg bg-primary text-lg font-bold text-primary-foreground"
+          >
+            S
+          </span>
+          <div>
+            <h1 className="text-xl font-semibold tracking-tight">Create your account</h1>
+            <p className="mt-1 text-sm text-muted-foreground">You will join as a team member.</p>
+          </div>
+        </div>
 
-        <CardContent>
-          <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="full-name">Full name</Label>
-              <Input
-                id="full-name"
-                name="fullName"
-                autoComplete="name"
-                required
-                maxLength={120}
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-              />
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="email">Email</Label>
-              <Input
-                id="email"
-                name="email"
-                type="email"
-                autoComplete="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="password">Password</Label>
-              <div className="relative">
+        <Card>
+          <CardContent>
+            <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="full-name">Full name</Label>
                 <Input
-                  id="password"
-                  name="password"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="new-password"
+                  id="full-name"
+                  name="fullName"
+                  autoComplete="name"
                   required
-                  maxLength={64}
-                  className="pr-10"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  maxLength={120}
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
                 />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  className="absolute top-1/2 right-1 -translate-y-1/2"
-                  aria-label={showPassword ? 'Hide characters' : 'Show characters'}
-                  title={showPassword ? 'Hide characters' : 'Show characters'}
-                  onClick={() => setShowPassword((value) => !value)}
-                  onMouseDown={(event) => event.preventDefault()}
-                >
-                  {showPassword ? <EyeOff /> : <Eye />}
-                </Button>
               </div>
-              <p className="text-xs text-muted-foreground">
-                8-64 characters, with at least one letter and one digit.
-              </p>
-            </div>
 
-            {error && (
-              <Alert variant="destructive">
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            )}
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="email">Email</Label>
+                <Input
+                  id="email"
+                  name="email"
+                  type="email"
+                  autoComplete="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+              </div>
 
-            <Button type="submit" size="lg" className="w-full" disabled={isLoading}>
-              {isLoading ? 'Creating account…' : 'Create account'}
-            </Button>
-          </form>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="password">Password</Label>
+                <div className="relative">
+                  <Input
+                    id="password"
+                    name="password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    required
+                    maxLength={64}
+                    className="pr-10"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    className="absolute top-1/2 right-1 -translate-y-1/2"
+                    aria-label={showPassword ? 'Hide characters' : 'Show characters'}
+                    title={showPassword ? 'Hide characters' : 'Show characters'}
+                    onClick={() => setShowPassword((value) => !value)}
+                    onMouseDown={(event) => event.preventDefault()}
+                  >
+                    {showPassword ? <EyeOff /> : <Eye />}
+                  </Button>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  8-64 characters, with at least one letter and one digit.
+                </p>
+              </div>
 
-          <p className="mt-4 text-center text-sm text-muted-foreground">
-            Already have an account?{' '}
-            <RouterLink to="/login" className="font-medium text-primary hover:underline">
-              Sign in
-            </RouterLink>
-          </p>
-        </CardContent>
-      </Card>
+              {error && (
+                <Alert variant="destructive">
+                  <AlertDescription>{error}</AlertDescription>
+                </Alert>
+              )}
+
+              <Button type="submit" size="lg" className="w-full" disabled={isLoading}>
+                {isLoading ? 'Creating account…' : 'Create account'}
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
+
+        <p className="mt-6 text-center text-sm text-muted-foreground">
+          Already have an account?{' '}
+          <RouterLink to="/login" className="font-medium text-primary hover:underline">
+            Sign in
+          </RouterLink>
+        </p>
+      </div>
     </main>
   );
 }

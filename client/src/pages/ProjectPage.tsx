@@ -85,28 +85,28 @@ function BacklogRow({
         setDropRef(element);
       }}
       data-key={issue.key}
-      className={`transition-colors ${isDragging ? 'opacity-40' : ''} ${isOver ? 'bg-accent' : ''}`}
+      className={`group transition-colors ${isDragging ? 'opacity-40' : ''} ${isOver ? 'bg-accent' : ''}`}
     >
-      <TableCell>
+      <TableCell className="w-32">
         <span className="flex items-center gap-2">
           <IssueTypeIcon type={issue.type} />
           <RouterLink
             to={`/issues/${issue.key}`}
-            className="text-sm font-semibold text-primary hover:underline"
+            className="text-sm font-medium text-muted-foreground hover:text-primary hover:underline"
           >
             {issue.key}
           </RouterLink>
         </span>
       </TableCell>
-      <TableCell className="max-w-md truncate">{issue.title}</TableCell>
-      <TableCell>
+      <TableCell className="max-w-md truncate font-medium">{issue.title}</TableCell>
+      <TableCell className="w-36">
         <StatusLozenge status={issue.status} />
       </TableCell>
-      <TableCell>
+      <TableCell className="w-20">
         <PriorityIcon priority={issue.priority} />
       </TableCell>
-      <TableCell>{issue.storyPoints ?? '—'}</TableCell>
-      <TableCell className="text-muted-foreground">{issue.assignee?.fullName ?? 'Unassigned'}</TableCell>
+      <TableCell className="w-16 text-muted-foreground">{issue.storyPoints ?? '—'}</TableCell>
+      <TableCell className="w-44 text-muted-foreground">{issue.assignee?.fullName ?? 'Unassigned'}</TableCell>
       <TableCell>
         <EpicSelect
           projectKey={projectKey}
@@ -383,18 +383,18 @@ export function ProjectPage() {
           onDragStart={handleDragStart}
           onDragEnd={handleDragEnd}
         >
-          <Card className="overflow-hidden">
+          <Card className="overflow-hidden py-0">
             <Table className="backlog">
               <TableHeader>
-                <TableRow>
-                  <TableHead>Key</TableHead>
-                  <TableHead>Title</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Priority</TableHead>
-                  <TableHead>Points</TableHead>
-                  <TableHead>Assignee</TableHead>
-                  <TableHead>Epic</TableHead>
-                  {canRank && <TableHead>Rank</TableHead>}
+                <TableRow className="bg-muted/50 hover:bg-muted/50">
+                  <TableHead className="w-32 text-xs tracking-wide text-muted-foreground uppercase">Key</TableHead>
+                  <TableHead className="text-xs tracking-wide text-muted-foreground uppercase">Title</TableHead>
+                  <TableHead className="w-36 text-xs tracking-wide text-muted-foreground uppercase">Status</TableHead>
+                  <TableHead className="w-20 text-xs tracking-wide text-muted-foreground uppercase">Priority</TableHead>
+                  <TableHead className="w-16 text-xs tracking-wide text-muted-foreground uppercase">Points</TableHead>
+                  <TableHead className="w-44 text-xs tracking-wide text-muted-foreground uppercase">Assignee</TableHead>
+                  <TableHead className="text-xs tracking-wide text-muted-foreground uppercase">Epic</TableHead>
+                  {canRank && <TableHead className="text-xs tracking-wide text-muted-foreground uppercase">Rank</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>

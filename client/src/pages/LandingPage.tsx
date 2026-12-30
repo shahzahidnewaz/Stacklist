@@ -156,7 +156,7 @@ export function LandingPage() {
             return (
               <div
                 key={feature.title}
-                className="h-full rounded-xl bg-card p-6 ring-1 ring-foreground/10 transition-all duration-200 hover:-translate-y-1 hover:ring-primary"
+                className="h-full rounded-lg border border-border bg-card p-6 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-md"
                 style={rise(index * 70)}
               >
                 <Icon className="mb-3 size-8 text-primary" aria-hidden />

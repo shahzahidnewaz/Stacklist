@@ -30,7 +30,7 @@ export function ProjectSummaryPage() {
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {summary.data.stats.map((tile) => (
-              <div key={tile.label} className="rounded-xl bg-card p-5 ring-1 ring-foreground/10">
+              <div key={tile.label} className="rounded-lg border border-border bg-card p-4">
                 <p className="text-sm font-medium text-muted-foreground">{tile.label}</p>
                 <p className="mt-1 text-2xl font-bold tabular-nums">{tile.value}</p>
                 <p className="mt-1 text-xs text-muted-foreground">{tile.hint}</p>

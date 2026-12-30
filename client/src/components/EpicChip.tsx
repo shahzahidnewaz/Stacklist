@@ -7,10 +7,6 @@ export function epicStyle(number: number): CSSProperties {
   return { '--ec': HUES[(number - 1) % HUES.length] } as CSSProperties;
 }
 
-export function epicHue(number: number): number {
-  return HUES[(number - 1) % HUES.length];
-}
-
 export function EpicChip({
   projectKey,
   number,

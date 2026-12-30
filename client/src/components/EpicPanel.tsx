@@ -1,4 +1,4 @@
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, Plus } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { EpicChip } from './EpicChip';
@@ -46,25 +46,25 @@ export function EpicPanel({
   }
 
   return (
-    <section aria-label="Epic" className="mt-3 rounded-xl bg-card ring-1 ring-foreground/10">
+    <section aria-label="Epic" className="mt-3 overflow-hidden rounded-lg border border-border bg-card">
       <button
         type="button"
         aria-expanded={!collapsed}
         onClick={() => setCollapsed((current) => !current)}
-        className="flex w-full items-center gap-3 rounded-t-xl bg-muted px-3 py-2.5 text-left"
+        className="flex w-full items-center gap-2.5 bg-muted/50 px-3 py-2 text-left transition-colors hover:bg-muted"
       >
         <ChevronRight
           aria-hidden
-          className={`size-5 shrink-0 text-primary transition-transform ${!collapsed ? 'rotate-90' : ''}`}
+          className={`size-4 shrink-0 text-muted-foreground transition-transform ${!collapsed ? 'rotate-90' : ''}`}
         />
-        <span className="grow text-sm font-bold tracking-wide uppercase">
+        <span className="grow text-xs font-semibold tracking-wider text-muted-foreground uppercase">
           All epic list{' '}
-          <span className="text-sm font-normal text-muted-foreground">({epics.length})</span>
+          <span className="font-normal">({epics.length})</span>
         </span>
       </button>
 
       {!collapsed && (
-        <div className="p-3">
+        <div className="p-2">
           <ul className="flex list-none flex-col gap-1 p-0">
             {epics.map((epic) => {
               const peeking = peek.includes(epic.number);
@@ -95,18 +95,18 @@ export function EpicPanel({
                     <button
                       type="button"
                       onClick={() => onSelect(active ? null : epic.number)}
-                      className={`flex min-w-0 grow items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold ${
-                        active ? 'bg-primary/10 text-primary' : 'hover:bg-muted'
+                      className={`flex min-w-0 grow items-center gap-3 rounded-md px-2 py-1.5 text-left text-sm ${
+                        active ? 'bg-accent font-medium text-accent-foreground' : 'hover:bg-muted'
                       }`}
                     >
                       <span className="shrink-0">
                         <EpicChip projectKey={projectKey} number={epic.number} name={epic.name} />
                       </span>
                       <span className="min-w-0 grow truncate">{epic.name}</span>
-                      <span className="flex shrink-0 items-center gap-2 text-sm font-normal text-muted-foreground">
-                        <span aria-hidden className="h-1.5 w-20 overflow-hidden rounded-full bg-muted">
+                      <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+                        <span aria-hidden className="h-1 w-16 overflow-hidden rounded-full bg-muted">
                           <span
-                            className="block h-full bg-emerald-500"
+                            className="block h-full rounded-full bg-emerald-500"
                             style={{
                               width: `${
                                 epic.issueCount
@@ -147,8 +147,8 @@ export function EpicPanel({
           <button
             type="button"
             onClick={() => onSelect(selected === 'none' ? null : 'none')}
-            className={`mt-1 flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold ${
-              selected === 'none' ? 'bg-primary/10 text-primary' : 'hover:bg-muted'
+            className={`mt-1 flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left text-sm ${
+              selected === 'none' ? 'bg-accent font-medium text-accent-foreground' : 'hover:bg-muted'
             }`}
           >
             <span className="min-w-0 grow truncate">No epic</span>
@@ -169,18 +169,16 @@ export function EpicPanel({
                   onKeyDown={(event) => {
                     if (event.key === 'Escape') setAdding(false);
                   }}
-                  className="h-8 w-full rounded-lg border border-input bg-transparent px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
+                  className="h-8 w-full rounded-md border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
                 />
               </form>
             ) : (
               <button
                 type="button"
                 onClick={() => setAdding(true)}
-                className="mt-2 flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm font-semibold hover:bg-muted"
+                className="mt-1 flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
               >
-                <span aria-hidden="true" className="text-lg leading-none">
-                  +
-                </span>
+                <Plus className="size-4" aria-hidden />
                 Create epic
               </button>
             ))}

@@ -7,7 +7,7 @@ import { ProjectHeader } from '../components/ProjectHeader';
 import { Alert, AlertDescription } from '../components/ui/alert';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
+import { Card, CardContent } from '../components/ui/card';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { Skeleton } from '../components/ui/skeleton';
@@ -167,59 +167,73 @@ export function SprintsPage() {
         <p className="text-sm text-muted-foreground">No sprints yet.</p>
       )}
 
-      <div className="flex flex-col gap-4">
-        {rows.map((sprint) => (
-          <Card key={sprint.id}>
-            <CardHeader>
-              <CardTitle className="flex flex-wrap items-center justify-between gap-2">
-                <RouterLink
-                  to={`/projects/${key}/sprints/${sprint.id}`}
-                  className="text-foreground no-underline hover:text-primary"
-                >
-                  {sprint.name}
-                </RouterLink>
-                <Badge className={`border-transparent uppercase ${STATUS_TONE[sprint.status]}`}>
-                  {sprint.status}
-                </Badge>
-              </CardTitle>
-            </CardHeader>
+      <div className="flex flex-col gap-3">
+        {rows.map((sprint) => {
+          const percent = sprint.issueCount
+            ? Math.round((sprint.doneCount / sprint.issueCount) * 100)
+            : 0;
 
-            <CardContent className="flex flex-col gap-3">
-              <p className="text-sm text-muted-foreground">
-                {sprint.startDate} to {sprint.endDate} · {sprint.dayCount} days ·{' '}
-                {sprint.doneCount}/{sprint.issueCount} issues done
-                {sprint.unestimatedCount > 0 && ` · ${sprint.unestimatedCount} unestimated`}
-              </p>
-
-              {sprint.goal && <p className="text-sm">Goal: {sprint.goal}</p>}
-
-              <div className="flex flex-wrap gap-2">
-                {isPm && sprint.status === 'PLANNED' && (
-                  <Button
-                    size="sm"
-                    disabled={actions.start.isPending}
-                    onClick={() => void run('Starting the sprint', () => actions.start.mutateAsync(sprint.id))}
+          return (
+            <Card key={sprint.id} className="gap-3">
+              <CardContent className="flex flex-col gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <RouterLink
+                    to={`/projects/${key}/sprints/${sprint.id}`}
+                    className="text-base font-semibold text-foreground no-underline transition-colors hover:text-primary"
                   >
-                    Start sprint
+                    {sprint.name}
+                  </RouterLink>
+                  <Badge className={`border-transparent uppercase ${STATUS_TONE[sprint.status]}`}>
+                    {sprint.status}
+                  </Badge>
+                  <span className="text-sm text-muted-foreground">
+                    {sprint.startDate} to {sprint.endDate} · {sprint.dayCount} days
+                  </span>
+                </div>
+
+                {sprint.goal && <p className="text-sm text-muted-foreground">Goal: {sprint.goal}</p>}
+
+                <div className="flex items-center gap-3">
+                  <span aria-hidden className="h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-muted">
+                    <span
+                      className="block h-full rounded-full bg-emerald-500"
+                      style={{ width: `${percent}%` }}
+                    />
+                  </span>
+                  <span className="shrink-0 text-sm text-muted-foreground">
+                    {sprint.doneCount}/{sprint.issueCount} done · {percent}%
+                    {sprint.unestimatedCount > 0 && ` · ${sprint.unestimatedCount} unestimated`}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  {isPm && sprint.status === 'PLANNED' && (
+                    <Button
+                      size="sm"
+                      disabled={actions.start.isPending}
+                      onClick={() => void run('Starting the sprint', () => actions.start.mutateAsync(sprint.id))}
+                    >
+                      Start sprint
+                    </Button>
+                  )}
+                  {isPm && sprint.status === 'ACTIVE' && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={actions.complete.isPending}
+                      onClick={() => void complete(sprint.id)}
+                    >
+                      Complete sprint
+                    </Button>
+                  )}
+                  <Button asChild size="sm" variant="ghost">
+                    <RouterLink to={`/projects/${key}/sprints/${sprint.id}`}>Open</RouterLink>
                   </Button>
-                )}
-                {isPm && sprint.status === 'ACTIVE' && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={actions.complete.isPending}
-                    onClick={() => void complete(sprint.id)}
-                  >
-                    Complete sprint
-                  </Button>
-                )}
-                <Button asChild size="sm" variant="ghost">
-                  <RouterLink to={`/projects/${key}/sprints/${sprint.id}`}>Open</RouterLink>
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        ))}
+                </div>
+              </CardContent>
+            </Card>
+          );
+        })}
       </div>
     </ProjectHeader>
   );

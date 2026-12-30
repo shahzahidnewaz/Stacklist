@@ -15,7 +15,7 @@ import {
 } from '../components/ui/table';
 
 const SELECT_CLASS =
-  'h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30';
+  'h-8 w-full rounded-md border border-input bg-transparent px-2.5 text-sm outline-none transition-colors hover:border-foreground/30 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30';
 
 const TYPE_TONE: Record<string, string> = {
   STORY: 'bg-sky-500',
@@ -54,7 +54,7 @@ function Bar({
 
   return (
     <>
-      <div className="mb-3 flex h-3 overflow-hidden rounded-full" role="img" aria-label="Split">
+      <div className="mb-3 flex h-2 overflow-hidden rounded-full" role="img" aria-label="Split">
         {rows.map((row) =>
           row.count === 0 ? null : (
             <div
@@ -68,7 +68,10 @@ function Bar({
       <dl className="flex flex-col gap-1.5">
         {rows.map((row) => (
           <div key={row.label} className="flex items-center justify-between text-sm">
-            <dt className="text-muted-foreground">{labelFor(row.label)}</dt>
+            <dt className="flex items-center gap-2 text-muted-foreground">
+              <span aria-hidden className={`size-2 rounded-xs ${tone[row.label] ?? 'bg-slate-400'}`} />
+              {labelFor(row.label)}
+            </dt>
             <dd className="tabular-nums">{row.count}</dd>
           </div>
         ))}
@@ -95,7 +98,7 @@ export function DashboardPage() {
   const data = dashboard.data;
 
   return (
-    <main className="mx-auto w-full max-w-6xl p-6">
+    <main className="mx-auto w-full max-w-[1400px] px-4 py-6 lg:px-8">
       <div className="mb-6">
         <h1 className="text-2xl font-semibold">Dashboard</h1>
         <p className="mt-1 text-sm text-muted-foreground">Every figure honours the filters below.</p>
@@ -179,7 +182,7 @@ export function DashboardPage() {
               { label: 'New this week', value: data.totals.createdThisWeek },
               { label: 'Unassigned', value: data.totals.unassigned },
             ].map((tile) => (
-              <div key={tile.label} className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
+              <div key={tile.label} className="rounded-lg border border-border bg-card p-4">
                 <p className="text-sm font-medium text-muted-foreground">{tile.label}</p>
                 <p className="mt-1 text-2xl font-bold tabular-nums">{tile.value}</p>
               </div>

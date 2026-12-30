@@ -44,7 +44,7 @@ import { EpicChip } from '../components/EpicChip';
 import { IssueTypeIcon } from '../components/IssueBadges';
 import { Alert, AlertDescription } from '../components/ui/alert';
 import { Button } from '../components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
+import { Card, CardContent } from '../components/ui/card';
 import { Checkbox } from '../components/ui/checkbox';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
@@ -53,7 +53,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs'
 import { Textarea } from '../components/ui/textarea';
 
 const SELECT_CLASS =
-  'h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30';
+  'h-8 w-full rounded-md border border-input bg-transparent px-2.5 text-sm outline-none transition-colors hover:border-foreground/30 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30';
+
+const FIELD_LABEL_CLASS = 'text-xs font-semibold tracking-wide text-muted-foreground uppercase';
 
 function formatMinutes(minutes: number): string {
   const hours = Math.floor(minutes / 60);
@@ -111,7 +113,7 @@ export function IssuePage() {
 
   if (issueQuery.isLoading) {
     return (
-      <main className="mx-auto w-full max-w-6xl p-6">
+      <main className="mx-auto w-full max-w-[1400px] px-4 py-6 lg:px-8">
         <Skeleton className="mb-4 h-9 w-96" />
         <Skeleton className="h-96 w-full" />
       </main>
@@ -120,7 +122,7 @@ export function IssuePage() {
 
   if (issueQuery.error || !issue) {
     return (
-      <main className="mx-auto w-full max-w-6xl p-6">
+      <main className="mx-auto w-full max-w-[1400px] px-4 py-6 lg:px-8">
         <Alert variant="destructive" className="mb-4">
           <AlertDescription>No issue with the key {key}.</AlertDescription>
         </Alert>
@@ -223,92 +225,96 @@ export function IssuePage() {
   const logged = (timeLogs.data ?? []).reduce((sum, row) => sum + row.minutes, 0);
 
   return (
-    <main className="mx-auto w-full max-w-6xl p-6">
-      <nav aria-label="Issue path" className="mb-3 flex items-center gap-2 text-sm text-muted-foreground">
-        <RouterLink to={`/projects/${issue.projectKey}/summary`} className="hover:text-foreground">
-          {issue.projectKey}
-        </RouterLink>
-        <span>/</span>
-        <span>{TYPE_LABELS[issue.type]}</span>
-        <span>/</span>
-        <span className="font-medium text-foreground">{issue.key}</span>
-      </nav>
-
-      <div className="mb-4">
-        {editingTitle ? (
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="issue-title" className="sr-only">Title</Label>
-            <Input
-              id="issue-title"
-              maxLength={200}
-              value={titleDraft}
-              autoFocus
-              onChange={(e) => setTitleDraft(e.target.value)}
-            />
-            <div className="flex gap-2">
-              <Button
-                size="sm"
-                disabled={actions.update.isPending || !titleDraft.trim()}
-                onClick={() => void applyChange({ title: titleDraft.trim() })}
+    <main className="mx-auto w-full max-w-[1400px] px-4 py-6 lg:px-8">
+      <div className="mb-4 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex min-w-0 items-start gap-3">
+          <IssueTypeIcon type={issue.type} className="mt-1.5 size-5" />
+          <div className="min-w-0">
+            <div className="mb-1 flex items-center gap-2 text-sm text-muted-foreground">
+              <RouterLink
+                to={`/projects/${issue.projectKey}/summary`}
+                className="transition-colors hover:text-foreground"
               >
-                Save
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => setEditingTitle(false)}>
-                Cancel
-              </Button>
+                {issue.projectKey}
+              </RouterLink>
+              <span aria-hidden>/</span>
+              <span>{TYPE_LABELS[issue.type]}</span>
             </div>
-          </div>
-        ) : (
-          <div className="flex items-start gap-2">
-            <h1 className="flex items-start gap-2 text-2xl font-semibold">
-              <IssueTypeIcon type={issue.type} />
-              <span>
-                <span className="mr-2 text-sm text-muted-foreground">{issue.key}</span>
-                {issue.title}
-              </span>
-            </h1>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Edit title"
-              onClick={() => {
-                setTitleDraft(issue.title);
-                setEditingTitle(true);
-              }}
-            >
-              <Pencil />
-            </Button>
-          </div>
-        )}
-      </div>
 
-      <ol className="mb-6 flex flex-wrap items-center gap-1.5 p-0" aria-label="Workflow">
-        {STATUS_ORDER.map((status) => {
-          const current = status === issue.status;
-          return (
-            <li key={status}>
-              {current ? (
-                <span
-                  aria-current="step"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground"
-                >
-                  <Check className="size-4" aria-hidden />
-                  {STATUS_LABELS[status]}
-                </span>
-              ) : (
+            {editingTitle ? (
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="issue-title" className="sr-only">Title</Label>
+                <Input
+                  id="issue-title"
+                  maxLength={200}
+                  value={titleDraft}
+                  autoFocus
+                  onChange={(e) => setTitleDraft(e.target.value)}
+                />
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    disabled={actions.update.isPending || !titleDraft.trim()}
+                    onClick={() => void applyChange({ title: titleDraft.trim() })}
+                  >
+                    Save
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => setEditingTitle(false)}>
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div className="group flex items-start gap-2">
+                <h1 className="text-xl font-semibold tracking-tight lg:text-2xl">
+                  <span className="mr-2 text-sm font-normal text-muted-foreground">{issue.key}</span>
+                  {issue.title}
+                </h1>
                 <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={actions.transition.isPending}
-                  onClick={() => void changeStatus(status)}
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label="Edit title"
+                  className="mt-1 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+                  onClick={() => {
+                    setTitleDraft(issue.title);
+                    setEditingTitle(true);
+                  }}
                 >
-                  {STATUS_LABELS[status]}
+                  <Pencil />
                 </Button>
-              )}
-            </li>
-          );
-        })}
-      </ol>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <ol className="flex shrink-0 flex-wrap items-center gap-1 p-0" aria-label="Workflow">
+          {STATUS_ORDER.map((status) => {
+            const current = status === issue.status;
+            return (
+              <li key={status}>
+                {current ? (
+                  <span
+                    aria-current="step"
+                    className="inline-flex h-7 items-center gap-1.5 rounded-md bg-primary px-2.5 text-sm font-medium text-primary-foreground"
+                  >
+                    <Check className="size-3.5" aria-hidden />
+                    {STATUS_LABELS[status]}
+                  </span>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={actions.transition.isPending}
+                    onClick={() => void changeStatus(status)}
+                  >
+                    {STATUS_LABELS[status]}
+                  </Button>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      </div>
 
       {askSendBack && (
         <Card className="mb-4">
@@ -341,42 +347,37 @@ export function IssuePage() {
 
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
         <div className="flex flex-col gap-6 lg:col-span-8">
-          <Card>
-            <CardHeader>
-              <CardTitle>Description</CardTitle>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-2">
-              <Label htmlFor="issue-description" className="sr-only">Description</Label>
-              <Textarea
-                id="issue-description"
-                rows={5}
-                placeholder="Add a description…"
-                value={descriptionDraft ?? issue.description}
-                onChange={(e) => setDescriptionDraft(e.target.value)}
-              />
-              {descriptionDraft !== null && descriptionDraft !== issue.description && (
-                <div className="flex gap-2">
-                  <Button
-                    size="sm"
-                    disabled={actions.update.isPending}
-                    onClick={() => void applyChange({ description: descriptionDraft })}
-                  >
-                    Save
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => setDescriptionDraft(null)}>
-                    Cancel
-                  </Button>
-                </div>
-              )}
-            </CardContent>
-          </Card>
+          <section>
+            <h2 className="mb-2 text-base font-semibold">Description</h2>
+            <Label htmlFor="issue-description" className="sr-only">Description</Label>
+            <Textarea
+              id="issue-description"
+              rows={5}
+              placeholder="Add a description…"
+              className="resize-y rounded-md"
+              value={descriptionDraft ?? issue.description}
+              onChange={(e) => setDescriptionDraft(e.target.value)}
+            />
+            {descriptionDraft !== null && descriptionDraft !== issue.description && (
+              <div className="mt-2 flex gap-2">
+                <Button
+                  size="sm"
+                  disabled={actions.update.isPending}
+                  onClick={() => void applyChange({ description: descriptionDraft })}
+                >
+                  Save
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => setDescriptionDraft(null)}>
+                  Cancel
+                </Button>
+              </div>
+            )}
+          </section>
 
           {issue.bugDetails && (
-            <Card>
-              <CardHeader>
-                <CardTitle>Bug details</CardTitle>
-              </CardHeader>
-              <CardContent className="flex flex-col gap-4">
+            <section>
+              <h2 className="mb-2 text-base font-semibold">Bug details</h2>
+              <dl className="grid grid-cols-1 gap-x-6 gap-y-3 rounded-lg border border-border bg-card p-4 sm:grid-cols-2">
                 {([
                   ['Severity', PRIORITY_LABELS[issue.bugDetails.severity]],
                   ['Environment', issue.bugDetails.environment],
@@ -384,22 +385,22 @@ export function IssuePage() {
                   ['Actual', issue.bugDetails.actualResult],
                 ] as const).map(([label, value]) => (
                   <div key={label}>
-                    <p className="text-xs font-bold tracking-wide text-muted-foreground uppercase">{label}</p>
-                    <p className="text-sm">{value}</p>
+                    <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{label}</dt>
+                    <dd className="mt-0.5 text-sm">{value}</dd>
                   </div>
                 ))}
-                <div>
-                  <p className="text-xs font-bold tracking-wide text-muted-foreground uppercase">
+                <div className="sm:col-span-2">
+                  <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                     Steps to reproduce
-                  </p>
-                  <p className="text-sm whitespace-pre-wrap">{issue.bugDetails.stepsToReproduce}</p>
+                  </dt>
+                  <dd className="mt-0.5 text-sm whitespace-pre-wrap">{issue.bugDetails.stepsToReproduce}</dd>
                 </div>
-              </CardContent>
-            </Card>
+              </dl>
+            </section>
           )}
 
-          <Tabs defaultValue="comments">
-            <TabsList>
+          <Tabs defaultValue="comments" className="gap-0">
+            <TabsList variant="line" className="no-scrollbar mb-4 h-9 w-full justify-start overflow-x-auto border-b border-border p-0">
               <TabsTrigger value="comments">Comments ({comments.data?.length ?? 0})</TabsTrigger>
               <TabsTrigger value="checklist">Checklist ({checklist.data?.length ?? 0})</TabsTrigger>
               <TabsTrigger value="links">Links ({links.data?.length ?? 0})</TabsTrigger>
@@ -798,23 +799,24 @@ export function IssuePage() {
         </div>
 
         <div className="flex flex-col gap-4 lg:sticky lg:top-20 lg:col-span-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>Details</CardTitle>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-4">
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="issue-type">Type</Label>
+          <section className="rounded-lg border border-border bg-card">
+            <h2 className="border-b border-border px-4 py-2.5 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+              Details
+            </h2>
+
+            <dl className="flex flex-col gap-3 p-4">
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="issue-type" className={FIELD_LABEL_CLASS}>Type</Label>
                 <Input id="issue-type" readOnly value={TYPE_LABELS[issue.type]} />
               </div>
 
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="issue-status">Status</Label>
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="issue-status" className={FIELD_LABEL_CLASS}>Status</Label>
                 <Input id="issue-status" readOnly value={STATUS_LABELS[issue.status]} />
               </div>
 
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="issue-priority">Priority</Label>
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="issue-priority" className={FIELD_LABEL_CLASS}>Priority</Label>
                 <select
                   id="issue-priority"
                   className={SELECT_CLASS}
@@ -827,8 +829,8 @@ export function IssuePage() {
                 </select>
               </div>
 
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="issue-points">Story points</Label>
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="issue-points" className={FIELD_LABEL_CLASS}>Story points</Label>
                 <select
                   id="issue-points"
                   className={SELECT_CLASS}
@@ -846,8 +848,8 @@ export function IssuePage() {
                 </select>
               </div>
 
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="issue-assignee">Assignee</Label>
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="issue-assignee" className={FIELD_LABEL_CLASS}>Assignee</Label>
                 <select
                   id="issue-assignee"
                   className={SELECT_CLASS}
@@ -863,8 +865,8 @@ export function IssuePage() {
                 </select>
               </div>
 
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="issue-sprint">Sprint</Label>
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="issue-sprint" className={FIELD_LABEL_CLASS}>Sprint</Label>
                 <select
                   id="issue-sprint"
                   className={SELECT_CLASS}
@@ -884,8 +886,8 @@ export function IssuePage() {
                 </select>
               </div>
 
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="issue-due">Due date</Label>
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="issue-due" className={FIELD_LABEL_CLASS}>Due date</Label>
                 <Input
                   id="issue-due"
                   type="date"
@@ -894,26 +896,31 @@ export function IssuePage() {
                 />
               </div>
 
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="issue-reporter">Reporter</Label>
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="issue-reporter" className={FIELD_LABEL_CLASS}>Reporter</Label>
                 <Input id="issue-reporter" readOnly value={issue.reporter.fullName} />
               </div>
 
-              <div className="flex flex-col gap-1.5">
-                <span className="text-sm font-medium">Epic</span>
-                {issue.epic ? (
-                  <EpicChip projectKey={issue.projectKey} number={issue.epic.number} name={issue.epic.name} />
-                ) : (
-                  <span className="text-sm text-muted-foreground">None</span>
-                )}
+              <div className="flex flex-col gap-1">
+                <dt className={FIELD_LABEL_CLASS}>Epic</dt>
+                <dd className="flex min-h-8 items-center">
+                  {issue.epic ? (
+                    <EpicChip projectKey={issue.projectKey} number={issue.epic.number} name={issue.epic.name} />
+                  ) : (
+                    <span className="text-sm text-muted-foreground">None</span>
+                  )}
+                </dd>
               </div>
+            </dl>
 
+            <div className="flex items-center justify-between gap-2 border-t border-border px-4 py-2.5">
               <p className="text-xs text-muted-foreground">version {issue.version}</p>
 
               {isPm && (
                 <Button
-                  variant="destructive"
-                  size="sm"
+                  variant="ghost"
+                  size="xs"
+                  className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                   disabled={actions.remove.isPending}
                   onClick={() =>
                     void run('Deleting', async () => {
@@ -925,8 +932,8 @@ export function IssuePage() {
                   <Trash2 /> Delete issue
                 </Button>
               )}
-            </CardContent>
-          </Card>
+            </div>
+          </section>
         </div>
       </div>
     </main>

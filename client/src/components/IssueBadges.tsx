@@ -8,28 +8,30 @@ const TYPE_COLOURS: Record<IssueType, string> = {
   BUG: 'text-rose-600 dark:text-rose-400',
 };
 
-export function IssueTypeIcon({ type }: { type: IssueType }) {
-  const className = `size-4 shrink-0 ${TYPE_COLOURS[type]}`;
+export function IssueTypeIcon({ type, className = '' }: { type: IssueType; className?: string }) {
+  const iconClass = `size-4 shrink-0 ${TYPE_COLOURS[type]} ${className}`;
 
   return (
     <span title={TYPE_LABELS[type]} className="inline-flex shrink-0">
-      {type === 'STORY' && <CheckSquare className={className} aria-hidden />}
-      {type === 'TASK' && <SquareCheckBig className={className} aria-hidden />}
-      {type === 'BUG' && <Bug className={className} aria-hidden />}
+      {type === 'STORY' && <CheckSquare className={iconClass} aria-hidden />}
+      {type === 'TASK' && <SquareCheckBig className={iconClass} aria-hidden />}
+      {type === 'BUG' && <Bug className={iconClass} aria-hidden />}
     </span>
   );
 }
 
 const STATUS_CLASS: Record<IssueStatus, string> = {
-  TODO: 'bg-muted text-muted-foreground',
-  IN_PROGRESS: 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300',
-  IN_REVIEW: 'bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-300',
-  DONE: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300',
+  TODO: 'status-lozenge-todo',
+  IN_PROGRESS: 'status-lozenge-in_progress',
+  IN_REVIEW: 'status-lozenge-in_review',
+  DONE: 'status-lozenge-done',
 };
 
-export function StatusLozenge({ status }: { status: IssueStatus }) {
+export function StatusLozenge({ status, className = '' }: { status: IssueStatus; className?: string }) {
   return (
-    <Badge className={`rounded-sm border-transparent uppercase ${STATUS_CLASS[status]}`}>
+    <Badge
+      className={`h-5 rounded-[3px] border-transparent px-1.5 text-[11px] font-bold tracking-wide uppercase ${STATUS_CLASS[status]} ${className}`}
+    >
       {STATUS_LABELS[status]}
     </Badge>
   );

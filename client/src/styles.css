@@ -58,74 +58,92 @@ li.card.dragging {
 }
 
 :root {
-  --background: #f5f7fb;
-  --foreground: #0f1b2d;
+  --background: #f7f8f9;
+  --foreground: #172b4d;
   --card: #ffffff;
-  --card-foreground: #0f1b2d;
+  --card-foreground: #172b4d;
   --popover: #ffffff;
-  --popover-foreground: #0f1b2d;
-  --primary: #245a61;
+  --popover-foreground: #172b4d;
+  --primary: #0c66e4;
   --primary-foreground: #ffffff;
-  --secondary: #eef2f7;
-  --secondary-foreground: #1c474d;
-  --muted: #eef2f7;
-  --muted-foreground: #5b6b82;
-  --accent: #e1eaf6;
-  --accent-foreground: #1c474d;
-  --destructive: #c0392b;
-  --border: #ccd6e3;
-  --input: #ccd6e3;
-  --ring: #3b8a92;
-  --chart-1: #2c7078;
-  --chart-2: #7fb9be;
-  --chart-3: #a3bedf;
-  --chart-4: #b0bfd2;
-  --chart-5: #8493ab;
-  --radius: 0.625rem;
-  --hero-from: #e1eaf6;
-  --sidebar: #111827;
-  --sidebar-foreground: #cdd6e3;
-  --sidebar-primary: #2c7078;
+  --secondary: #f1f2f4;
+  --secondary-foreground: #172b4d;
+  --muted: #f1f2f4;
+  --muted-foreground: #44546f;
+  --accent: #e9f2ff;
+  --accent-foreground: #0055cc;
+  --destructive: #c9372c;
+  --border: #dcdfe4;
+  --input: #dcdfe4;
+  --ring: #0c66e4;
+  --chart-1: #0c66e4;
+  --chart-2: #5e4db2;
+  --chart-3: #1f845a;
+  --chart-4: #e56910;
+  --chart-5: #943d73;
+  --radius: 0.5rem;
+  --hero-from: #e9f2ff;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #44546f;
+  --sidebar-primary: #0c66e4;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #1b2b46;
-  --sidebar-accent-foreground: #e2e8f0;
-  --sidebar-border: #1d2a44;
-  --sidebar-ring: #3b8a92;
+  --sidebar-accent: #f1f2f4;
+  --sidebar-accent-foreground: #172b4d;
+  --sidebar-border: #dcdfe4;
+  --sidebar-ring: #0c66e4;
+
+  --status-todo-bg: #dcdfe4;
+  --status-todo-fg: #44546f;
+  --status-progress-bg: #cce0ff;
+  --status-progress-fg: #0055cc;
+  --status-review-bg: #dfd8fd;
+  --status-review-fg: #5e4db2;
+  --status-done-bg: #dffcf0;
+  --status-done-fg: #1f845a;
 }
 
 .dark {
-  --background: #0b1220;
-  --foreground: #e2e8f0;
-  --card: #111a2b;
-  --card-foreground: #e2e8f0;
-  --popover: #111a2b;
-  --popover-foreground: #e2e8f0;
-  --primary: #3b8a92;
-  --primary-foreground: #ffffff;
-  --secondary: #172236;
-  --secondary-foreground: #a8d8dc;
-  --muted: #172236;
-  --muted-foreground: #8493ab;
-  --accent: #1b2b46;
-  --accent-foreground: #cce9eb;
+  --background: #1d2125;
+  --foreground: #dee4ea;
+  --card: #22272b;
+  --card-foreground: #dee4ea;
+  --popover: #22272b;
+  --popover-foreground: #dee4ea;
+  --primary: #579dff;
+  --primary-foreground: #1d2125;
+  --secondary: #282e33;
+  --secondary-foreground: #dee4ea;
+  --muted: #282e33;
+  --muted-foreground: #9fadbc;
+  --accent: #1c2b41;
+  --accent-foreground: #85b8ff;
   --destructive: #f87168;
-  --border: #25324a;
-  --input: #25324a;
-  --ring: #5fb3ba;
-  --chart-1: #5fb3ba;
-  --chart-2: #7fc4c9;
-  --chart-3: #a8d8dc;
-  --chart-4: #6b7b95;
-  --chart-5: #34445f;
-  --sidebar: #0b1220;
-  --sidebar-foreground: #9eacc1;
-  --sidebar-primary: #3b8a92;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #172236;
-  --sidebar-accent-foreground: #e2e8f0;
-  --sidebar-border: #1d2a44;
-  --sidebar-ring: #5fb3ba;
-  --hero-from: #12233a;
+  --border: #38414a;
+  --input: #38414a;
+  --ring: #579dff;
+  --chart-1: #579dff;
+  --chart-2: #9f8fef;
+  --chart-3: #4bce97;
+  --chart-4: #fea362;
+  --chart-5: #e774bb;
+  --sidebar: #1d2125;
+  --sidebar-foreground: #9fadbc;
+  --sidebar-primary: #579dff;
+  --sidebar-primary-foreground: #1d2125;
+  --sidebar-accent: #282e33;
+  --sidebar-accent-foreground: #dee4ea;
+  --sidebar-border: #38414a;
+  --sidebar-ring: #579dff;
+  --hero-from: #1c2b41;
+
+  --status-todo-bg: #38414a;
+  --status-todo-fg: #9fadbc;
+  --status-progress-bg: #09326c;
+  --status-progress-fg: #85b8ff;
+  --status-review-bg: #352c63;
+  --status-review-fg: #9f8fef;
+  --status-done-bg: #164b35;
+  --status-done-fg: #4bce97;
 }
 
 @layer base {
@@ -133,7 +151,7 @@ li.card.dragging {
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground antialiased;
   }
   button:not(:disabled), [role="button"]:not(:disabled) {
     cursor: pointer;
@@ -141,6 +159,39 @@ li.card.dragging {
   html {
     @apply font-sans;
   }
+}
+
+.status-lozenge-todo {
+  background: var(--status-todo-bg);
+  color: var(--status-todo-fg);
+}
+
+.status-lozenge-in_progress {
+  background: var(--status-progress-bg);
+  color: var(--status-progress-fg);
+}
+
+.status-lozenge-in_review {
+  background: var(--status-review-bg);
+  color: var(--status-review-fg);
+}
+
+.status-lozenge-done {
+  background: var(--status-done-bg);
+  color: var(--status-done-fg);
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+* {
+  scrollbar-color: color-mix(in srgb, var(--muted-foreground) 35%, transparent) transparent;
+  scrollbar-width: thin;
 }
 
 .epic-chip {
@@ -169,9 +220,9 @@ li.card.dragging {
 }
 
 .epic-chip-empty {
-  background: #fff;
-  color: #475569;
-  border: 1px solid #cbd5e1;
+  background: transparent;
+  color: var(--muted-foreground);
+  border: 1px dashed var(--border);
   text-transform: none;
 }
 
@@ -198,8 +249,8 @@ li.card.dragging {
 
 .dark .epic-chip-empty {
   background: transparent;
-  color: #cbd5e1;
-  border: 1px solid #475569;
+  color: var(--muted-foreground);
+  border: 1px dashed var(--border);
 }
 
 .dark .epic-head {

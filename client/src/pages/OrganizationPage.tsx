@@ -37,7 +37,7 @@ export function OrganizationPage() {
 
   if (org.isLoading) {
     return (
-      <main className="mx-auto w-full max-w-6xl p-6">
+      <main className="mx-auto w-full max-w-[1400px] px-4 py-6 lg:px-8">
         <Skeleton className="mb-4 h-9 w-64" />
         <Skeleton className="h-64 w-full" />
       </main>
@@ -46,7 +46,7 @@ export function OrganizationPage() {
 
   if (org.error || !org.data) {
     return (
-      <main className="mx-auto w-full max-w-6xl p-6">
+      <main className="mx-auto w-full max-w-[1400px] px-4 py-6 lg:px-8">
         <Alert variant="destructive" className="mb-4">
           <AlertDescription>No organization with that id.</AlertDescription>
         </Alert>
@@ -85,7 +85,7 @@ export function OrganizationPage() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-6xl p-6">
+    <main className="mx-auto w-full max-w-[1400px] px-4 py-6 lg:px-8">
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-semibold">{data.name}</h1>

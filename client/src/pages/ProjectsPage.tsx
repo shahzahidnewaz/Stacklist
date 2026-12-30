@@ -53,7 +53,7 @@ export function ProjectsPage() {
   const pending = invitations.data ?? [];
 
   return (
-    <main className="mx-auto w-full max-w-6xl p-6">
+    <main className="mx-auto w-full max-w-[1400px] px-4 py-6 lg:px-8">
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-semibold">Your organizations</h1>

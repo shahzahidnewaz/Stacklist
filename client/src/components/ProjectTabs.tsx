@@ -23,16 +23,19 @@ const TABS = [
 
 export function ProjectTabs({ projectKey }: { projectKey: string }) {
   return (
-    <nav aria-label={`Project ${projectKey}`} className="flex gap-2 overflow-x-auto py-2">
+    <nav
+      aria-label={`Project ${projectKey}`}
+      className="no-scrollbar -mb-px flex gap-1 overflow-x-auto border-b border-border"
+    >
       {TABS.map(({ slug, label, icon: Icon }) => (
         <NavLink
           key={label}
           to={`/projects/${projectKey}/${slug}`}
           className={({ isActive }) =>
-            `flex shrink-0 items-center gap-2 rounded-lg border-2 px-4 py-2 text-sm font-bold transition-all ${
+            `relative flex h-10 shrink-0 items-center gap-2 border-b-2 px-3 text-sm no-underline transition-colors ${
               isActive
-                ? 'border-primary bg-primary text-primary-foreground shadow-md'
-                : 'border-border bg-card text-foreground hover:-translate-y-px hover:border-primary hover:shadow-md'
+                ? 'border-primary font-medium text-primary'
+                : 'border-transparent text-muted-foreground hover:border-border hover:text-foreground'
             }`
           }
         >

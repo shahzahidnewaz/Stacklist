@@ -7,8 +7,6 @@ export type ProjectRole = 'PM' | 'MEMBER';
 export type SprintStatus = 'PLANNED' | 'ACTIVE' | 'COMPLETED';
 export type LinkKind = 'BLOCKS' | 'RELATES' | 'DUPLICATES';
 export type RemovalReason = 'SPRINT_COMPLETED' | 'MOVED_TO_OTHER_SPRINT' | 'MANUAL';
-export type ProblemStatus = 'OPEN' | 'RESOLVED';
-export type FeedbackKind = 'IDEA' | 'PROBLEM' | 'THANKS';
 
 export interface User {
   id: string;
@@ -122,8 +120,6 @@ export const PRIORITY_LABELS: Record<Priority, string> = {
   MEDIUM: 'Medium',
   LOW: 'Low',
 };
-
-export const PRIORITY_ORDER: Priority[] = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'];
 
 export const LINK_LABELS: Record<LinkKind, string> = {
   BLOCKS: 'blocks',
@@ -250,27 +246,6 @@ export interface Notification {
   projectKey: string | null;
   read: boolean;
   createdAt: string;
-}
-
-export interface Problem {
-  id: string;
-  title: string;
-  details: string;
-  status: ProblemStatus;
-  resolution: string;
-  createdAt: string;
-  resolvedAt: string | null;
-  reporter: { id: string; fullName: string; email: string };
-  assignee: { id: string; fullName: string; email: string };
-  issueKey: string | null;
-}
-
-export interface Feedback {
-  id: string;
-  kind: FeedbackKind;
-  body: string;
-  createdAt: string;
-  author: { id: string; fullName: string };
 }
 
 export interface Organization {
@@ -469,11 +444,6 @@ export interface Dashboard {
   overview: OverviewRow[];
 }
 
-export interface TeamReport {
-  rows: OverviewRow[];
-  totals: { issues: number; open: number; unestimated: number };
-}
-
 export interface Epic {
   id: string;
   key: string;
@@ -503,14 +473,4 @@ export interface EpicDetail extends Epic {
     assignee: IssueUserRef | null;
     sprint: { id: string; name: string } | null;
   }[];
-}
-
-export interface BoardConfig {
-  config: {
-    swimlane?: 'none' | 'assignee' | 'epic' | 'priority';
-    filters?: { assignee?: string; unassigned?: boolean; type?: IssueType[] };
-    sidePanels?: { id: string; title: string }[];
-  };
-  myRole: ProjectRole | null;
-  isArchived: boolean;
 }

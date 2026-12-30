@@ -15,15 +15,13 @@ function WorkRow({ item }: { item: WorkItem }) {
   return (
     <RouterLink
       to={`/issues/${item.key}`}
-      className="flex items-center gap-3 px-4 py-3 no-underline transition-colors hover:bg-muted"
+      className="flex items-center gap-3 px-3 py-2.5 no-underline transition-colors hover:bg-muted"
     >
       <IssueTypeIcon type={item.type} />
-      <span className="w-24 shrink-0 text-xs font-bold tracking-wide text-muted-foreground uppercase">
-        {item.key}
-      </span>
-      <span className="min-w-0 flex-1 truncate text-sm text-foreground">{item.title}</span>
+      <span className="w-24 shrink-0 text-xs font-medium text-muted-foreground">{item.key}</span>
+      <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{item.title}</span>
       <PriorityIcon priority={item.priority} />
-      <span className="hidden w-28 shrink-0 truncate text-xs text-muted-foreground sm:inline">
+      <span className="hidden w-20 shrink-0 truncate text-xs text-muted-foreground sm:inline">
         {item.projectKey}
       </span>
       <span className="hidden w-24 shrink-0 text-xs text-muted-foreground md:inline">
@@ -32,7 +30,7 @@ function WorkRow({ item }: { item: WorkItem }) {
       <span className="w-8 shrink-0 text-right text-xs text-muted-foreground">
         {item.storyPoints ?? '—'}
       </span>
-      <StatusLozenge status={item.status} />
+      <StatusLozenge status={item.status} className="shrink-0" />
     </RouterLink>
   );
 }
@@ -41,7 +39,7 @@ export function MyWorkPage() {
   const work = useMyWork();
 
   return (
-    <main className="mx-auto w-full max-w-6xl p-6">
+    <main className="mx-auto w-full max-w-[1400px] px-4 py-6 lg:px-8">
       <div className="mb-6">
         <h1 className="text-2xl font-semibold">My work</h1>
         <p className="mt-1 text-sm text-muted-foreground">Everything assigned to you that is not done.</p>
@@ -60,7 +58,7 @@ export function MyWorkPage() {
         <>
           <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
             {work.data.stats.map((tile) => (
-              <div key={tile.label} className="rounded-xl bg-card p-5 ring-1 ring-foreground/10">
+              <div key={tile.label} className="rounded-lg border border-border bg-card p-4">
                 <p className="text-sm font-medium text-muted-foreground">{tile.label}</p>
                 <p className="mt-1 text-2xl font-bold tabular-nums">{tile.value}</p>
                 <p className="mt-1 text-xs text-muted-foreground">{tile.hint}</p>

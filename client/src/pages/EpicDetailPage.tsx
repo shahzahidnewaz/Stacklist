@@ -90,7 +90,7 @@ export function EpicDetailPage() {
         </Alert>
       )}
 
-      <section className="mt-4 overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10">
+      <section className="mt-4 overflow-hidden rounded-lg border border-border bg-card">
         <div className="epic-head px-4 py-3" style={epicStyle(epic.number)}>
           <h2 className="flex items-center gap-3 text-lg font-bold">
             <span className="epic-chip" style={epicStyle(epic.number)}>

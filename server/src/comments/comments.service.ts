@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
 import { AccessService } from '../access/access.service';
 import { ActivityService } from '../activity/activity.service';
 import { problems } from '../common/problem-details.exception';
@@ -185,7 +184,3 @@ export class CommentsService {
     };
   }
 }
-
-export type CommentWithAuthor = Prisma.CommentGetPayload<{
-  include: { author: { select: { id: true; fullName: true; email: true } } };
-}>;

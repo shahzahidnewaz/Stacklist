@@ -78,7 +78,7 @@ export function EpicsPage() {
       )}
 
       {!project.data.isArchived && (
-        <section aria-label="New epic" className="mt-4 rounded-xl bg-card p-4 ring-1 ring-foreground/10">
+        <section aria-label="New epic" className="mt-4 rounded-lg border border-border bg-card p-4">
           <h2 className="mb-2 text-base font-semibold">New epic</h2>
           <form className="flex flex-col gap-3 md:flex-row md:items-start" onSubmit={handleCreate}>
             <div className="flex w-full flex-col gap-1.5 md:w-72">
@@ -114,7 +114,7 @@ export function EpicsPage() {
       {epics.isLoading && <Skeleton className="mt-6 h-48 w-full" />}
 
       {epics.data && epics.data.length === 0 && (
-        <p className="mt-6 rounded-xl bg-card p-6 text-center text-muted-foreground ring-1 ring-foreground/10">
+        <p className="mt-6 rounded-lg border border-dashed border-border bg-card p-6 text-center text-muted-foreground">
           No epics yet. Make the first one above.
         </p>
       )}
@@ -123,7 +123,7 @@ export function EpicsPage() {
         <section
           key={epic.key}
           aria-label={`Epic ${epic.number}`}
-          className="mt-6 overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10"
+          className="mt-6 overflow-hidden rounded-lg border border-border bg-card"
         >
           <div className="epic-head px-4 py-3" style={epicStyle(epic.number)}>
             <h2 className="text-lg font-bold">

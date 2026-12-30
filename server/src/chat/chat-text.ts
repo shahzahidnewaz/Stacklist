@@ -21,18 +21,6 @@ export function snippet(body: string, max = 80): string {
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-export function splitMentions(body: string, names: string[]): { text: string; mention: boolean }[] {
-  if (names.length === 0) return [{ text: body, mention: false }];
-  const pattern = new RegExp(`(@(?:${names.map(escape).join('|')}))`, 'g');
-  return body
-    .split(pattern)
-    .filter((part) => part !== '')
-    .map((part) => ({
-      text: part,
-      mention: part.startsWith('@') && names.includes(part.slice(1)),
-    }));
-}
-
 export function findMentions<T extends { id: bigint; name: string }>(body: string, members: T[]): T[] {
   let rest = body;
   const found: T[] = [];

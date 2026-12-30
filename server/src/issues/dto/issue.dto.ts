@@ -234,20 +234,6 @@ export class CreateLinkDto {
   kind!: LinkKind;
 }
 
-export class CreateCommentDto {
-  @ApiProperty()
-  @IsString()
-  @MaxLength(5000)
-  body!: string;
-}
-
-export class UpdateCommentDto {
-  @ApiProperty()
-  @IsString()
-  @MaxLength(5000)
-  body!: string;
-}
-
 export class CreateChecklistItemDto {
   @ApiProperty()
   @IsString()
