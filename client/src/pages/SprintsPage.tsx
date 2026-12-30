@@ -3,6 +3,7 @@ import { Link as RouterLink, useParams } from 'react-router-dom';
 import { ApiError } from '../api/client';
 import { useBacklog, useCreateSprint, useProject, useSprintAction, useSprints } from '../api/hooks';
 import { STATUS_LABELS, type Issue, type Sprint } from '../api/types';
+import { ProjectTabs } from '../components/ProjectTabs';
 import { Alert, AlertDescription } from '../components/ui/alert';
 import { Button } from '../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
@@ -99,6 +100,8 @@ export function SprintsPage() {
           <RouterLink to={`/projects/${key}/board`}>Open board</RouterLink>
         </Button>
       </div>
+
+      <ProjectTabs projectKey={key ?? ''} />
 
       {error && (
         <Alert variant="destructive" className="mb-4">

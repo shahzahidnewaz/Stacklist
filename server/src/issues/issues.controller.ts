@@ -15,7 +15,6 @@ import { ApiBearerAuth, ApiOperation, ApiProperty, ApiResponse, ApiTags } from '
 import { IsInt, IsOptional, Max, Min } from 'class-validator';
 import type { Request, Response } from 'express';
 import { CurrentUser, type AuthenticatedUser } from '../auth/jwt-auth.guard';
-import { Roles } from '../auth/roles.decorator';
 import { ToInt } from '../common/transforms';
 import {
   CreateIssueDto,
@@ -120,11 +119,11 @@ export class IssuesController {
     return this.issues.backlog(projectKey, actor, query.page, query.size);
   }
 
-  @Roles('PROJECT_MANAGER', 'ADMIN')
   @Post('projects/:key/backlog/rank')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Move one issue before or after another' })
   @ApiResponse({ status: 200, type: IssueResponse })
+  @ApiResponse({ status: 403, description: 'FORBIDDEN_ROLE when the caller lacks ISSUE_RANK' })
   async rank(
     @CurrentUser() actor: AuthenticatedUser,
     @Param('key') projectKey: string,

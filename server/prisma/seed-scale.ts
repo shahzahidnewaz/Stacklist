@@ -64,6 +64,14 @@ async function main() {
   const managerId = users[0];
   const random = rng(4242);
 
+  const developer = await prisma.role.findUnique({ where: { key: 'DEVELOPER' }, select: { id: true } });
+  if (!developer) throw new Error('Seed is missing the DEVELOPER role. Run the migrations first.');
+  const developerRoleId = developer.id;
+
+  const managerRole = await prisma.role.findUnique({ where: { key: 'PROJECT_MANAGER' }, select: { id: true } });
+  if (!managerRole) throw new Error('Seed is missing the PROJECT_MANAGER role. Run the migrations first.');
+  const managerRoleId = managerRole.id;
+
   for (let p = 0; p < PROJECT_COUNT; p += 1) {
     const key = `SC${String.fromCharCode(65 + p)}${String.fromCharCode(65 + (p % 26))}`;
     const existing = await prisma.project.findFirst({ where: { key } });
@@ -85,7 +93,11 @@ async function main() {
     });
 
     await prisma.projectMember.createMany({
-      data: users.map((userId) => ({ projectId: project.id, userId })),
+      data: users.map((userId) => ({
+        projectId: project.id,
+        userId,
+        roleId: userId === managerId ? managerRoleId : developerRoleId,
+      })),
     });
 
     const rows: Prisma.IssueCreateManyInput[] = [];

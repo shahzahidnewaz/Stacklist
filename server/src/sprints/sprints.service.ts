@@ -67,7 +67,12 @@ export class SprintsService {
   }
 
   async create(projectKey: string, actor: AuthenticatedUser, dto: CreateSprintDto) {
-    const project = await this.projects.requireManager(projectKey, actor);
+    const project = await this.projects.requirePermission(
+      projectKey,
+      actor,
+      'SPRINT_MANAGE',
+      'Only a project manager or an administrator may do this.',
+    );
 
     if (project.isArchived) throw problems.projectArchived();
 
@@ -92,7 +97,12 @@ export class SprintsService {
 
   async addIssue(sprintId: string, issueKey: string, actor: AuthenticatedUser) {
     const sprint = await this.requireSprint(sprintId, actor);
-    this.projects.requireManager(sprint.project.key, actor);
+    await this.projects.requirePermission(
+      sprint.project.key,
+      actor,
+      'SPRINT_MANAGE',
+      'Only a project manager or an administrator may do this.',
+    );
 
     if (sprint.status === SprintStatus.CLOSED) throw problems.sprintClosed();
 
@@ -151,7 +161,12 @@ export class SprintsService {
 
   async removeIssue(sprintId: string, issueKey: string, actor: AuthenticatedUser) {
     const sprint = await this.requireSprint(sprintId, actor);
-    this.projects.requireManager(sprint.project.key, actor);
+    await this.projects.requirePermission(
+      sprint.project.key,
+      actor,
+      'SPRINT_MANAGE',
+      'Only a project manager or an administrator may do this.',
+    );
 
     if (sprint.status === SprintStatus.CLOSED) throw problems.sprintClosed();
 
@@ -192,7 +207,12 @@ export class SprintsService {
 
   async start(sprintId: string, actor: AuthenticatedUser) {
     const sprint = await this.requireSprint(sprintId, actor);
-    this.projects.requireManager(sprint.project.key, actor);
+    await this.projects.requirePermission(
+      sprint.project.key,
+      actor,
+      'SPRINT_MANAGE',
+      'Only a project manager or an administrator may do this.',
+    );
 
     if (sprint.status === SprintStatus.ACTIVE) return this.toResponse(sprint, sprint.project.key);
     if (sprint.status === SprintStatus.CLOSED) throw problems.sprintClosed();
@@ -246,7 +266,12 @@ export class SprintsService {
 
   async close(sprintId: string, actor: AuthenticatedUser) {
     const sprint = await this.requireSprint(sprintId, actor);
-    this.projects.requireManager(sprint.project.key, actor);
+    await this.projects.requirePermission(
+      sprint.project.key,
+      actor,
+      'SPRINT_MANAGE',
+      'Only a project manager or an administrator may do this.',
+    );
 
     if (sprint.status === SprintStatus.CLOSED) throw problems.sprintClosed();
     if (sprint.status !== SprintStatus.ACTIVE) {

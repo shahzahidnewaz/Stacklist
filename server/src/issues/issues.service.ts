@@ -37,7 +37,12 @@ export class IssuesService {
 
 
   async create(projectKey: string, actor: AuthenticatedUser, dto: CreateIssueDto) {
-    const project = await this.projects.requireMembership(projectKey, actor);
+    const project = await this.projects.requirePermission(
+      projectKey,
+      actor,
+      'ISSUE_CREATE',
+      'Your role does not allow creating issues.',
+    );
 
     if (project.isArchived) throw problems.projectArchived();
 
@@ -166,7 +171,12 @@ export class IssuesService {
 
   async update(key: string, actor: AuthenticatedUser, dto: UpdateIssueDto, ifMatch: string | undefined) {
     const { projectKey, number } = this.parseKey(key);
-    const project = await this.projects.requireMembership(projectKey, actor);
+    const project = await this.projects.requirePermission(
+      projectKey,
+      actor,
+      'ISSUE_EDIT',
+      'Your role does not allow editing issues.',
+    );
     const issue = await this.requireIssue(project, number);
 
     if (project.isArchived) throw problems.projectArchived();
@@ -224,7 +234,7 @@ export class IssuesService {
     }
 
     if (dto.status !== undefined && dto.status !== issue.status) {
-      await this.assertTransition(issue.status, dto.status, actor, project.id);
+      await this.assertTransition(issue.status, dto.status, actor, project);
       changes.status = dto.status;
       changes.doneAt = dto.status === IssueStatus.DONE ? new Date() : null;
       activity.push(this.change(project, issue.id, actor, 'status', issue.status, dto.status));
@@ -287,7 +297,12 @@ export class IssuesService {
 
 
   async rank(projectKey: string, actor: AuthenticatedUser, dto: RankIssueDto) {
-    const project = await this.projects.requireManager(projectKey, actor);
+    const project = await this.projects.requirePermission(
+      projectKey,
+      actor,
+      'ISSUE_RANK',
+      'Only a project manager or an administrator may reorder the backlog.',
+    );
 
     if (project.isArchived) throw problems.projectArchived();
 
@@ -359,23 +374,28 @@ export class IssuesService {
     from: IssueStatus,
     to: IssueStatus,
     actor: AuthenticatedUser,
-    projectId: bigint,
+    project: ProjectWithMembers,
   ): Promise<void> {
     if (!TRANSITIONS[from].includes(to)) {
       throw problems.invalidTransition(from, to);
     }
 
-    if (from === IssueStatus.DONE && actor.role === 'TEAM_MEMBER') {
-      throw problems.forbiddenRole('Only a project manager or an administrator may reopen a Done issue.');
+    if (from === IssueStatus.DONE) {
+      this.projects.assertPermission(
+        project,
+        actor,
+        'ISSUE_REOPEN',
+        'Only a project manager or an administrator may reopen a Done issue.',
+      );
     }
 
-    if (from === IssueStatus.IN_REVIEW && actor.role === 'TEAM_MEMBER') {
-      const memberFunction = await this.projects.memberFunction(projectId, actor.id);
-      if (memberFunction !== 'QA') {
-        throw problems.forbiddenRole(
-          'Only a QA member may send an issue back from In Review or verify it as Done.',
-        );
-      }
+    if (from === IssueStatus.IN_REVIEW) {
+      this.projects.assertPermission(
+        project,
+        actor,
+        'ISSUE_VERIFY',
+        'Only a QA member may send an issue back from In Review or verify it as Done.',
+      );
     }
   }
 
@@ -398,8 +418,13 @@ export class IssuesService {
     });
     if (!member) throw problems.assigneeNotMember();
 
-    if (actor.role === 'TEAM_MEMBER' && userId !== actor.id) {
-      throw problems.forbiddenRole('A team member may only assign issues to themselves.');
+    if (userId !== actor.id) {
+      this.projects.assertPermission(
+        project,
+        actor,
+        'ISSUE_ASSIGN',
+        'A team member may only assign issues to themselves.',
+      );
     }
 
     return userId;

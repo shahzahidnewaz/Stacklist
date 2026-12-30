@@ -43,7 +43,6 @@ export class ProjectsController {
     return this.projects.findByKeyForActor(key, actor);
   }
 
-  @Roles('PROJECT_MANAGER', 'ADMIN')
   @Patch(':key')
   @ApiOperation({ summary: 'Edit project details or archive the project' })
   @ApiResponse({ status: 200, type: ProjectResponse })
@@ -63,9 +62,14 @@ export class ProjectsController {
     return this.projects.listMembers(key, actor);
   }
 
-  @Roles('PROJECT_MANAGER', 'ADMIN')
+  @Get(':key/members/candidates')
+  @ApiOperation({ summary: 'Active users who are not yet members of this project' })
+  async memberCandidates(@CurrentUser() actor: AuthenticatedUser, @Param('key') key: string) {
+    return this.projects.listCandidates(key, actor);
+  }
+
   @Post(':key/members')
-  @ApiOperation({ summary: 'Add a member' })
+  @ApiOperation({ summary: 'Add a member, or change the role of an existing one' })
   @ApiResponse({ status: 201, type: ProjectMemberResponse })
   async addMember(
     @CurrentUser() actor: AuthenticatedUser,
@@ -75,9 +79,8 @@ export class ProjectsController {
     return this.projects.addMember(key, actor, dto);
   }
 
-  @Roles('PROJECT_MANAGER', 'ADMIN')
   @Patch(':key/members/:userId')
-  @ApiOperation({ summary: 'Set a member function: Developer or QA' })
+  @ApiOperation({ summary: 'Change the project role of a member' })
   @ApiResponse({ status: 200, type: ProjectMemberResponse })
   async updateMember(
     @CurrentUser() actor: AuthenticatedUser,
@@ -88,7 +91,6 @@ export class ProjectsController {
     return this.projects.updateMember(key, actor, userId, dto);
   }
 
-  @Roles('PROJECT_MANAGER', 'ADMIN')
   @Delete(':key/members/:userId')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Remove a member; their issues become unassigned and history is kept' })

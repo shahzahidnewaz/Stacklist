@@ -83,7 +83,7 @@ describe('Issues', () => {
     await request(app.getHttpServer())
       .post(`/api/v1/projects/${projectKey}/members`)
       .set(auth(manager))
-      .send({ userId: qa.id, function: 'QA' })
+      .send({ userId: qa.id, roleKey: 'QA' })
       .expect(201);
   });
 

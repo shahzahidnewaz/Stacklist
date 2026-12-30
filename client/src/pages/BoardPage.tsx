@@ -24,6 +24,7 @@ import {
   type IssueStatus,
 } from '../api/types';
 import { IssueTypeIcon, PriorityIcon } from '../components/IssueBadges';
+import { ProjectTabs } from '../components/ProjectTabs';
 import { Alert, AlertDescription } from '../components/ui/alert';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -309,6 +310,8 @@ export function BoardPage() {
           </div>
         </div>
       </div>
+
+      <ProjectTabs projectKey={key ?? ''} />
 
       {error && (
         <Alert className="mb-4">

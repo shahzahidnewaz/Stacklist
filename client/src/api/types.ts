@@ -13,14 +13,32 @@ export interface User {
   mustResetPw: boolean;
 }
 
-export type MemberFunction = 'DEVELOPER' | 'QA';
+export type Permission =
+  | 'PROJECT_BROWSE'
+  | 'PROJECT_EDIT'
+  | 'MEMBER_MANAGE'
+  | 'PERMISSION_MANAGE'
+  | 'ISSUE_CREATE'
+  | 'ISSUE_EDIT'
+  | 'ISSUE_ASSIGN'
+  | 'ISSUE_TRANSITION'
+  | 'ISSUE_VERIFY'
+  | 'ISSUE_REOPEN'
+  | 'ISSUE_RANK'
+  | 'ISSUE_LINK'
+  | 'COMMENT_CREATE'
+  | 'EPIC_MANAGE'
+  | 'SPRINT_MANAGE'
+  | 'REPORT_VIEW'
+  | 'DASHBOARD_VIEW';
 
 export interface ProjectMember {
   id: string;
   email: string;
   fullName: string;
   role: string;
-  function: MemberFunction;
+  roleKey: string;
+  roleName: string;
   addedAt: string;
 }
 
@@ -36,7 +54,47 @@ export interface Project {
   nextIssueNumber: number;
   manager: ProjectMember;
   members: ProjectMember[];
+  permissions: Permission[];
   createdAt: string;
+}
+
+export interface PermissionDescriptor {
+  key: Permission;
+  label: string;
+}
+
+export interface PermissionGroup {
+  label: string;
+  permissions: PermissionDescriptor[];
+}
+
+export interface RoleDefinition {
+  key: string;
+  name: string;
+  description: string;
+  permissions: Permission[];
+  isSystem: boolean;
+  memberCount: number;
+}
+
+export interface RoleCatalogue {
+  items: RoleDefinition[];
+  catalogue: PermissionDescriptor[];
+  groups: PermissionGroup[];
+}
+
+export interface SchemeRole {
+  key: string;
+  name: string;
+  permissions: Permission[];
+  customized: boolean;
+}
+
+export interface PermissionScheme {
+  roles: SchemeRole[];
+  mine: Permission[];
+  catalogue: PermissionDescriptor[];
+  groups: PermissionGroup[];
 }
 
 export interface BugDetails {
@@ -69,6 +127,7 @@ export interface Issue {
   backlogRank: string;
   version: number;
   sprint: { id: string; name: string } | null;
+  epic: { id: string; number: number; name: string } | null;
   bugDetails: BugDetails | null;
   createdAt: string;
   updatedAt: string;
@@ -271,4 +330,35 @@ export interface Dashboard {
   }[];
   workload: { members: WorkloadRow[]; unassigned: { openIssues: number; openPoints: number } };
   totals: { issues: number; bugs: number; openIssues: number };
+}
+
+export interface Epic {
+  id: string;
+  key: string;
+  label: string;
+  number: number;
+  name: string;
+  description: string;
+  issueCount: number;
+  doneCount: number;
+  totalPoints: number;
+  donePoints: number;
+  completionPercent: number;
+  byStatus: Record<IssueStatus, number>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EpicDetail extends Epic {
+  issues: {
+    id: string;
+    key: string;
+    title: string;
+    type: IssueType;
+    status: IssueStatus;
+    priority: Priority;
+    storyPoints: number | null;
+    assignee: IssueUserRef | null;
+    sprint: { id: string; name: string } | null;
+  }[];
 }

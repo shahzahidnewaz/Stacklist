@@ -27,7 +27,7 @@ export class CommentsService {
   }
 
   async create(issueKey: string, actor: AuthenticatedUser, body: string) {
-    const issue = await this.resolveIssue(issueKey, actor);
+    const issue = await this.resolveIssue(issueKey, actor, 'COMMENT_CREATE');
 
     const text = body?.trim() ?? '';
     if (text.length === 0) {
@@ -113,11 +113,23 @@ export class CommentsService {
     return this.toResponse(updated);
   }
 
-  private async resolveIssue(issueKey: string, actor: AuthenticatedUser) {
+  private async resolveIssue(
+    issueKey: string,
+    actor: AuthenticatedUser,
+    permission?: 'COMMENT_CREATE',
+  ) {
     const match = /^([A-Za-z]{2,10})-(\d+)$/.exec(issueKey.trim());
     if (!match) throw problems.notFound(`No issue with the key ${issueKey}.`);
 
-    const project = await this.projects.requireMembership(match[1].toUpperCase(), actor);
+    const projectKey = match[1].toUpperCase();
+    const project = permission
+      ? await this.projects.requirePermission(
+          projectKey,
+          actor,
+          permission,
+          'Your role does not allow commenting on issues.',
+        )
+      : await this.projects.requireMembership(projectKey, actor);
 
     const issue = await this.prisma.issue.findUnique({
       where: { projectId_number: { projectId: project.id, number: Number(match[2]) } },

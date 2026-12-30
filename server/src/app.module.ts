@@ -14,6 +14,9 @@ import { CommentsModule } from './comments/comments.module';
 import { ActivityModule } from './activity/activity.module';
 import { LinksModule } from './links/links.module';
 import { ReportsModule } from './reports/reports.module';
+import { EpicsModule } from './epics/epics.module';
+import { PermissionsModule } from './permissions/permissions.module';
+import { PermissionsApiModule } from './permissions/permissions-api.module';
 
 @Module({
   imports: [
@@ -26,6 +29,7 @@ import { ReportsModule } from './reports/reports.module';
     PrismaModule,
     AuthModule,
     HealthModule,
+    PermissionsModule,
     ProjectsModule,
     IssuesModule,
     SprintsModule,
@@ -33,6 +37,8 @@ import { ReportsModule } from './reports/reports.module';
     ActivityModule,
     LinksModule,
     ReportsModule,
+    EpicsModule,
+    PermissionsApiModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: JwtAuthGuard },

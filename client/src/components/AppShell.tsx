@@ -9,8 +9,11 @@ import { Separator } from './ui/separator';
 
 const NAV_ITEMS = [
   { to: '/projects', label: 'Projects', end: true },
+  { to: '/my-work', label: 'My work', end: false },
   { to: '/dashboard', label: 'Dashboard', end: false },
 ];
+
+const ADMIN_ITEMS = [{ to: '/admin/roles', label: 'Project roles', end: false }];
 
 function initials(fullName: string): string {
   const parts = fullName.trim().split(/\s+/);
@@ -25,6 +28,8 @@ function useBreadcrumbs(): { label: string; to?: string }[] {
 
   if (segments.length === 0 || segments[0] !== 'projects') {
     if (segments[0] === 'dashboard') return [{ label: 'Dashboard' }];
+    if (segments[0] === 'admin') return [{ label: 'Project roles' }];
+    if (segments[0] === 'my-work') return [{ label: 'My work' }];
     if (segments[0] === 'issues') {
       return [{ label: 'Projects', to: '/projects' }, { label: segments[1] ?? '' }];
     }
@@ -44,7 +49,14 @@ function useBreadcrumbs(): { label: string; to?: string }[] {
     });
   }
   if (segments[2]) {
-    const labels: Record<string, string> = { board: 'Board', sprints: 'Sprints', members: 'Members' };
+    const labels: Record<string, string> = {
+      board: 'Board',
+      sprints: 'Sprints',
+      people: 'People',
+      permissions: 'Permissions',
+      epics: 'Epics',
+      summary: 'Summary',
+    };
     crumbs.push({ label: labels[segments[2]] ?? segments[2] });
   }
   return crumbs;
@@ -90,6 +102,30 @@ export function AppShell({ children }: { children: ReactNode }) {
             </NavLink>
           ))}
         </nav>
+
+        {user?.role === 'ADMIN' && (
+          <nav className="flex flex-col gap-1 p-2" aria-label="Administration">
+            <p className="px-3 py-1 text-xs font-bold tracking-wide text-sidebar-foreground/60 uppercase">
+              Administration
+            </p>
+            {ADMIN_ITEMS.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={item.end}
+                className={({ isActive }) =>
+                  `rounded-md px-3 py-2 text-sm font-medium no-underline transition-colors ${
+                    isActive
+                      ? 'bg-sidebar-primary text-white'
+                      : 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground'
+                  }`
+                }
+              >
+                {item.label}
+              </NavLink>
+            ))}
+          </nav>
+        )}
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">

@@ -142,3 +142,66 @@ li.card.dragging {
     @apply font-sans;
   }
 }
+
+.epic-chip {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0.15rem 0.6rem;
+  border-radius: 0.375rem;
+  border: 0;
+  box-shadow: none;
+  --ec: 265;
+  background: hsl(var(--ec) 75% 92%);
+  color: hsl(var(--ec) 55% 28%);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  text-decoration: none;
+}
+
+.epic-chip:hover {
+  background: hsl(var(--ec) 75% 88%);
+  text-decoration: none;
+}
+
+.epic-chip-empty {
+  background: #fff;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+  text-transform: none;
+}
+
+.epic-dot {
+  width: 0.7rem;
+  height: 0.7rem;
+  flex: none;
+  border-radius: 0.2rem;
+  background: hsl(var(--ec, 265) 65% 55%);
+}
+
+.epic-head {
+  background: hsl(var(--ec, 265) 75% 93%);
+}
+
+.dark .epic-chip {
+  background: hsl(var(--ec) 40% 24%);
+  color: hsl(var(--ec) 90% 85%);
+}
+
+.dark .epic-chip:hover {
+  background: hsl(var(--ec) 40% 30%);
+}
+
+.dark .epic-chip-empty {
+  background: transparent;
+  color: #cbd5e1;
+  border: 1px solid #475569;
+}
+
+.dark .epic-head {
+  background: hsl(var(--ec, 265) 35% 20%);
+}

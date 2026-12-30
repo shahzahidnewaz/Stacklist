@@ -3,7 +3,6 @@ import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagg
 import { IsOptional, IsString } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { CurrentUser, type AuthenticatedUser } from '../auth/jwt-auth.guard';
-import { Roles } from '../auth/roles.decorator';
 import { ReportsService } from './reports.service';
 
 class DashboardQueryDto {
@@ -46,10 +45,10 @@ export class ReportsController {
     return this.reports.sprintReport(id, actor);
   }
 
-  @Roles('PROJECT_MANAGER', 'ADMIN')
   @Get('dashboard')
   @ApiOperation({ summary: 'Management dashboard across the caller projects' })
   @ApiResponse({ status: 200, description: 'Every widget honours the filters.' })
+  @ApiResponse({ status: 403, description: 'FORBIDDEN_ROLE when no project grants the caller DASHBOARD_VIEW' })
   async dashboard(@CurrentUser() actor: AuthenticatedUser, @Query() query: DashboardQueryDto) {
     return this.reports.dashboard(actor, query);
   }

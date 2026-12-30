@@ -23,7 +23,7 @@ export class ReportsService {
 
 
   async burndown(sprintId: string, actor: AuthenticatedUser) {
-    const sprint = await this.requireSprint(sprintId, actor);
+    const sprint = await this.requireSprint(sprintId, actor, 'REPORT_VIEW');
 
     const members = sprint.issues.filter((link) => link.removedAt === null);
     const history = sprint.issues;
@@ -102,7 +102,7 @@ export class ReportsService {
   }
 
   async sprintReport(sprintId: string, actor: AuthenticatedUser) {
-    const sprint = await this.requireSprint(sprintId, actor);
+    const sprint = await this.requireSprint(sprintId, actor, 'REPORT_VIEW');
     const members = sprint.issues.filter((link) => link.removedAt === null);
     const history = sprint.issues;
 
@@ -142,6 +142,17 @@ export class ReportsService {
     if (memberProjects.length === 0) {
       return this.emptyDashboard();
     }
+
+    const allowed = await this.projects.projectsGranting(
+      memberProjects.map((p) => p.id),
+      actor,
+      'DASHBOARD_VIEW',
+    );
+    if (allowed.length === 0) {
+      throw problems.forbiddenRole('Your role does not allow viewing the dashboard.');
+    }
+
+    memberProjects.splice(0, memberProjects.length, ...memberProjects.filter((p) => allowed.includes(p.id)));
 
     let projectIds = memberProjects.map((p) => p.id);
     if (query.project) {
@@ -443,7 +454,7 @@ export class ReportsService {
     return BigInt(raw);
   }
 
-  private async requireSprint(sprintId: string, actor: AuthenticatedUser) {
+  private async requireSprint(sprintId: string, actor: AuthenticatedUser, permission?: 'REPORT_VIEW') {
     const id = this.parseId(sprintId);
 
     const sprint = await this.prisma.sprint.findUnique({
@@ -455,7 +466,17 @@ export class ReportsService {
     });
     if (!sprint) throw problems.notFound('No sprint with that id.');
 
-    await this.projects.requireMembership(sprint.project.key, actor);
+    if (permission) {
+      await this.projects.requirePermission(
+        sprint.project.key,
+        actor,
+        permission,
+        'Your role does not allow reading reports.',
+      );
+    } else {
+      await this.projects.requireMembership(sprint.project.key, actor);
+    }
+
     return sprint;
   }
 }

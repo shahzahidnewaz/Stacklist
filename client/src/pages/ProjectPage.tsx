@@ -15,10 +15,13 @@ import { ArrowDown, ArrowUp, GripVertical } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link as RouterLink, useParams } from 'react-router-dom';
 import { ApiError } from '../api/client';
-import { useBacklog, useCreateIssue, useProject, useRankIssue } from '../api/hooks';
+import { useBacklog, useCreateIssue, useEpicActions, useEpics, useProject, useRankIssue } from '../api/hooks';
 import { STORY_POINTS, TYPE_LABELS, type Issue, type IssueType } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
+import { EpicPanel } from '../components/EpicPanel';
+import { EpicSelect } from '../components/EpicSelect';
 import { IssueTypeIcon, StatusLozenge } from '../components/IssueBadges';
+import { ProjectTabs } from '../components/ProjectTabs';
 import { Alert, AlertDescription } from '../components/ui/alert';
 import { Button } from '../components/ui/button';
 import { Card, CardContent } from '../components/ui/card';
@@ -50,6 +53,9 @@ function BacklogRow({
   previousKey,
   nextKey,
   onRank,
+  projectKey,
+  epics,
+  onAssignEpic,
 }: {
   issue: Issue;
   canRank: boolean;
@@ -57,6 +63,9 @@ function BacklogRow({
   previousKey: string | null;
   nextKey: string | null;
   onRank: (request: RankRequest) => void;
+  projectKey: string;
+  epics: { number: number; name: string }[];
+  onAssignEpic: (issueKey: string, epicNumber: number | null) => void;
 }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } = useDraggable({
     id: issue.key,
@@ -98,6 +107,16 @@ function BacklogRow({
       </TableCell>
       <TableCell>{issue.storyPoints ?? '—'}</TableCell>
       <TableCell className="text-muted-foreground">{issue.assignee?.fullName ?? 'Unassigned'}</TableCell>
+      <TableCell>
+        <EpicSelect
+          projectKey={projectKey}
+          issueKey={issue.key}
+          epic={issue.epic ? { number: issue.epic.number, name: issue.epic.name } : null}
+          epics={epics}
+          onChoose={(epicNumber) => onAssignEpic(issue.key, epicNumber)}
+          disabled={pending}
+        />
+      </TableCell>
 
       {canRank && (
         <TableCell>
@@ -149,6 +168,8 @@ export function ProjectPage() {
   const backlog = useBacklog(key);
   const createIssue = useCreateIssue(key ?? '');
   const rankIssue = useRankIssue(key ?? '');
+  const epics = useEpics(key);
+  const epicActions = useEpicActions(key ?? '');
 
   const [open, setOpen] = useState(false);
   const [type, setType] = useState<IssueType>('STORY');
@@ -158,6 +179,7 @@ export function ProjectPage() {
   const [rankError, setRankError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [active, setActive] = useState<Issue | null>(null);
+  const [epicFilter, setEpicFilter] = useState<number | 'none' | null>(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -210,6 +232,19 @@ export function ProjectPage() {
     }
   }
 
+  async function handleAssignEpic(issueKey: string, epicNumber: number | null) {
+    setRankError(null);
+    try {
+      await epicActions.assign.mutateAsync({ issueKeys: [issueKey], epicNumber });
+    } catch (caught) {
+      setRankError(
+        caught instanceof ApiError
+          ? (caught.problem.detail ?? caught.problem.title)
+          : 'Could not change the epic.',
+      );
+    }
+  }
+
   function handleDragStart(event: DragStartEvent) {
     setActive((event.active.data.current as { issue: Issue } | undefined)?.issue ?? null);
   }
@@ -252,11 +287,17 @@ export function ProjectPage() {
     );
   }
 
-  const items = backlog.data?.items ?? [];
+  const allItems = backlog.data?.items ?? [];
+  const items =
+    epicFilter === null
+      ? allItems
+      : epicFilter === 'none'
+        ? allItems.filter((issue) => !issue.epic)
+        : allItems.filter((issue) => issue.epic?.number === epicFilter);
 
   return (
     <main className="mx-auto w-full max-w-6xl p-6">
-      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <div className="mb-2 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold">
             <span className="mr-2 text-sm text-muted-foreground">{project.data.key}</span>
@@ -268,17 +309,18 @@ export function ProjectPage() {
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
-          <Button asChild variant="outline">
-            <RouterLink to={`/projects/${key}/members`}>Members</RouterLink>
-          </Button>
-          <Button asChild variant="outline">
-            <RouterLink to={`/projects/${key}/board`}>Board</RouterLink>
-          </Button>
           <Button onClick={() => setOpen((value) => !value)}>
             {open ? 'Cancel' : 'New issue'}
           </Button>
         </div>
       </div>
+
+      <ProjectTabs projectKey={key ?? ''} />
+
+      <h2 className="mt-4 mb-3 text-lg font-semibold">
+        Backlog{' '}
+        <span className="ml-1 font-normal text-muted-foreground">{backlog.data?.total ?? 0}</span>
+      </h2>
 
       {open && (
         <Card className="mb-6">
@@ -342,15 +384,28 @@ export function ProjectPage() {
         </Card>
       )}
 
-      <h2 className="mb-3 text-lg font-semibold">
-        Backlog <span className="ml-1 font-normal text-muted-foreground">{backlog.data?.total ?? 0}</span>
-      </h2>
-
       {backlog.isLoading && <Skeleton className="h-48 w-full" />}
 
       {backlog.data && backlog.data.items.length === 0 && (
         <p className="text-sm text-muted-foreground">The backlog is empty.</p>
       )}
+
+      <EpicPanel
+        projectKey={key ?? ''}
+        epics={(epics.data ?? []).map((epic) => ({
+          number: epic.number,
+          name: epic.name,
+          issueCount: epic.issueCount,
+          doneCount: epic.doneCount,
+          tasks: [],
+        }))}
+        selected={epicFilter}
+        onSelect={setEpicFilter}
+        onCreate={async (name) => {
+          await epicActions.create.mutateAsync({ name });
+        }}
+        canCreate={!project.data.isArchived}
+      />
 
       {rankError && (
         <Alert variant="destructive" className="mb-4">
@@ -374,6 +429,7 @@ export function ProjectPage() {
                   <TableHead>Status</TableHead>
                   <TableHead>Points</TableHead>
                   <TableHead>Assignee</TableHead>
+                  <TableHead>Epic</TableHead>
                   {canRank && <TableHead>Rank</TableHead>}
                 </TableRow>
               </TableHeader>
@@ -387,6 +443,9 @@ export function ProjectPage() {
                     previousKey={items[index - 1]?.key ?? null}
                     nextKey={items[index + 1]?.key ?? null}
                     onRank={(request) => void handleRank(request)}
+                    projectKey={key ?? ''}
+                    epics={(epics.data ?? []).map((epic) => ({ number: epic.number, name: epic.name }))}
+                    onAssignEpic={(issueKey, epicNumber) => void handleAssignEpic(issueKey, epicNumber)}
                   />
                 ))}
               </TableBody>

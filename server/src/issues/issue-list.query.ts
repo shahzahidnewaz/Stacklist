@@ -10,6 +10,8 @@ export interface IssueListFilters {
   unassigned?: boolean;
   search?: string;
   excludeSprintMembers?: boolean;
+  epicId?: bigint;
+  noEpic?: boolean;
 }
 
 export interface IssueListOptions {
@@ -47,6 +49,9 @@ export interface IssueListRow {
   severity: string | null;
   sprint_id: bigint | null;
   sprint_name: string | null;
+  epic_id: bigint | null;
+  epic_number: number | null;
+  epic_name: string | null;
 }
 
 const SELECT = `
@@ -58,7 +63,8 @@ const SELECT = `
   r.id AS reporter_id, r.email AS reporter_email, r.full_name AS reporter_name,
   bd.environment, bd.steps_to_reproduce, bd.expected_result, bd.actual_result,
   bd.severity::text AS severity,
-  s.id AS sprint_id, s.name AS sprint_name
+  s.id AS sprint_id, s.name AS sprint_name,
+  e.id AS epic_id, e.number AS epic_number, e.name AS epic_name
 `;
 
 const JOINS = `
@@ -74,6 +80,7 @@ const JOINS = `
     WHERE si.issue_id = i.id AND si.is_open AND si.removed_at IS NULL
     LIMIT 1
   ) s ON true
+  LEFT JOIN epics e ON e.id = i.epic_id
 `;
 
 function buildWhere(filters: IssueListFilters, params: unknown[]): string {
@@ -135,6 +142,13 @@ function buildWhere(filters: IssueListFilters, params: unknown[]): string {
     }
   }
 
+  if (filters.noEpic) {
+    clauses.push('i.epic_id IS NULL');
+  } else if (filters.epicId !== undefined) {
+    params.push(filters.epicId);
+    clauses.push(`i.epic_id = $${params.length}`);
+  }
+
   if (filters.excludeSprintMembers) {
     clauses.push(
       'NOT EXISTS (SELECT 1 FROM sprint_issues si WHERE si.issue_id = i.id AND si.removed_at IS NULL)',
@@ -194,6 +208,9 @@ export function toIssueResponse(row: IssueListRow) {
     backlogRank: row.backlog_rank.toString(),
     version: row.version,
     sprint: row.sprint_id ? { id: row.sprint_id.toString(), name: row.sprint_name ?? '' } : null,
+    epic: row.epic_id
+      ? { id: row.epic_id.toString(), number: Number(row.epic_number), name: row.epic_name ?? '' }
+      : null,
     bugDetails: row.environment
       ? {
           environment: row.environment,

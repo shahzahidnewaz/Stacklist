@@ -383,17 +383,34 @@ async function main() {
     HRMS: ['nila@stacklist.local'],
   };
 
+  const roles = await prisma.role.findMany({ select: { id: true, key: true } });
+  const roleId = (key: string) => {
+    const role = roles.find((row) => row.key === key);
+    if (!role) throw new Error(`Seed is missing the ${key} role. Run the migrations first.`);
+    return role.id;
+  };
+
+  const systemRoleByEmail = new Map<string, string>(
+    userSeeds.map((user) => [user.email, user.role]),
+  );
+  const roleKeyFor = (email: string, managerEmail: string, qaEmails: string[]) => {
+    if (email === managerEmail) return 'PROJECT_MANAGER';
+    if (systemRoleByEmail.get(email) === 'ADMIN') return 'ADMINISTRATOR';
+    if (qaEmails.includes(email)) return 'QA';
+    return 'DEVELOPER';
+  };
+
   await prisma.projectMember.createMany({
     data: [
       ...ecomMembers.map((email) => ({
         projectId: ecom.id,
         userId: userId(email),
-        function: qaByProject.ECOM.includes(email) ? ('QA' as const) : ('DEVELOPER' as const),
+        roleId: roleId(roleKeyFor(email, 'rahim@stacklist.local', qaByProject.ECOM)),
       })),
       ...hrmsMembers.map((email) => ({
         projectId: hrms.id,
         userId: userId(email),
-        function: qaByProject.HRMS.includes(email) ? ('QA' as const) : ('DEVELOPER' as const),
+        roleId: roleId(roleKeyFor(email, 'sadia@stacklist.local', qaByProject.HRMS)),
       })),
     ],
   });

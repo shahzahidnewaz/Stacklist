@@ -38,7 +38,7 @@ export function ThemeModeProvider({ children }: { children: ReactNode }) {
     try {
       window.localStorage.setItem(STORAGE_KEY, mode);
     } catch {
-      // Storage is unavailable in private browsing, so the choice lasts for this session only.
+      return;
     }
   }, [mode]);
 

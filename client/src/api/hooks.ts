@@ -6,10 +6,14 @@ import type {
   Burndown,
   Comment,
   Dashboard,
+  Epic,
+  EpicDetail,
   Issue,
   IssueLink,
   Page,
+  PermissionScheme,
   Project,
+  RoleCatalogue,
   Sprint,
   SprintReport,
 } from './types';
@@ -317,18 +321,185 @@ export function useDashboard(filters: Record<string, string | undefined>) {
   });
 }
 
-export function useUpdateMemberFunction(projectKey: string) {
+export function useUpdateMemberRole(projectKey: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ userId, memberFunction }: { userId: string; memberFunction: string }) =>
+    mutationFn: ({ userId, roleKey }: { userId: string; roleKey: string }) =>
       apiRequest(`/projects/${projectKey}/members/${userId}`, {
         method: 'PATCH',
-        body: JSON.stringify({ function: memberFunction }),
+        body: JSON.stringify({ roleKey }),
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['project', projectKey] });
       void queryClient.invalidateQueries({ queryKey: ['projects'] });
     },
   });
+}
+
+export function useAddMember(projectKey: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ userId, roleKey }: { userId: string; roleKey: string }) =>
+      apiRequest(`/projects/${projectKey}/members`, {
+        method: 'POST',
+        body: JSON.stringify({ userId, roleKey }),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['project', projectKey] });
+      void queryClient.invalidateQueries({ queryKey: ['projects'] });
+    },
+  });
+}
+
+export function useRemoveMember(projectKey: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (userId: string) =>
+      apiRequest(`/projects/${projectKey}/members/${userId}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['project', projectKey] });
+      void queryClient.invalidateQueries({ queryKey: ['projects'] });
+    },
+  });
+}
+
+export function useMemberCandidates(projectKey: string | undefined) {
+  return useQuery({
+    queryKey: ['member-candidates', projectKey],
+    enabled: Boolean(projectKey),
+    queryFn: () =>
+      apiRequest<{ id: string; email: string; fullName: string; role: string }[]>(
+        `/projects/${projectKey}/members/candidates`,
+      ),
+  });
+}
+
+export function useRoleCatalogue() {
+  return useQuery({
+    queryKey: ['roles'],
+    queryFn: () => apiRequest<RoleCatalogue>('/admin/roles'),
+  });
+}
+
+export function useRoleActions() {
+  const queryClient = useQueryClient();
+  const invalidate = () => {
+    void queryClient.invalidateQueries({ queryKey: ['roles'] });
+    void queryClient.invalidateQueries({ queryKey: ['permissions'] });
+    void queryClient.invalidateQueries({ queryKey: ['project'] });
+  };
+
+  return {
+    create: useMutation({
+      mutationFn: (body: { key: string; name: string; description?: string; permissions?: string[] }) =>
+        apiRequest('/admin/roles', { method: 'POST', body: JSON.stringify(body) }),
+      onSuccess: invalidate,
+    }),
+    update: useMutation({
+      mutationFn: ({ key, body }: { key: string; body: { name?: string; description?: string; permissions?: string[] } }) =>
+        apiRequest(`/admin/roles/${key}`, { method: 'PATCH', body: JSON.stringify(body) }),
+      onSuccess: invalidate,
+    }),
+    remove: useMutation({
+      mutationFn: (key: string) => apiRequest(`/admin/roles/${key}`, { method: 'DELETE' }),
+      onSuccess: invalidate,
+    }),
+  };
+}
+
+export function usePermissionScheme(projectKey: string | undefined) {
+  return useQuery({
+    queryKey: ['permissions', projectKey],
+    enabled: Boolean(projectKey),
+    queryFn: () => apiRequest<PermissionScheme>(`/projects/${projectKey}/permissions`),
+  });
+}
+
+export function usePermissionSchemeActions(projectKey: string) {
+  const queryClient = useQueryClient();
+  const invalidate = () => {
+    void queryClient.invalidateQueries({ queryKey: ['permissions', projectKey] });
+    void queryClient.invalidateQueries({ queryKey: ['project', projectKey] });
+  };
+
+  return {
+    save: useMutation({
+      mutationFn: (roles: { roleKey: string; permissions: string[] }[]) =>
+        apiRequest(`/projects/${projectKey}/permissions`, {
+          method: 'PUT',
+          body: JSON.stringify({ roles }),
+        }),
+      onSuccess: invalidate,
+    }),
+    reset: useMutation({
+      mutationFn: () => apiRequest(`/projects/${projectKey}/permissions`, { method: 'DELETE' }),
+      onSuccess: invalidate,
+    }),
+  };
+}
+
+export function useEpics(projectKey: string | undefined) {
+  return useQuery({
+    queryKey: ['epics', projectKey],
+    enabled: Boolean(projectKey),
+    queryFn: () => apiRequest<Epic[]>(`/projects/${projectKey}/epics`),
+  });
+}
+
+export function useEpic(projectKey: string | undefined, epicNumber: number | undefined) {
+  return useQuery({
+    queryKey: ['epic', projectKey, epicNumber],
+    enabled: Boolean(projectKey && epicNumber),
+    queryFn: () => apiRequest<EpicDetail>(`/projects/${projectKey}/epics/${epicNumber}`),
+  });
+}
+
+export function useEpicActions(projectKey: string) {
+  const queryClient = useQueryClient();
+
+  const invalidate = () => {
+    void queryClient.invalidateQueries({ queryKey: ['epics', projectKey] });
+    void queryClient.invalidateQueries({ queryKey: ['epic', projectKey] });
+    void queryClient.invalidateQueries({ queryKey: ['backlog', projectKey] });
+    void queryClient.invalidateQueries({ queryKey: ['issue'] });
+    void queryClient.invalidateQueries({ queryKey: ['board', projectKey] });
+  };
+
+  const create = useMutation({
+    mutationFn: (body: { name: string; description?: string }) =>
+      apiRequest<Epic>(`/projects/${projectKey}/epics`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    onSuccess: invalidate,
+  });
+
+  const update = useMutation({
+    mutationFn: ({ epicKey, ...body }: { epicKey: string; name?: string; description?: string }) =>
+      apiRequest<Epic>(`/projects/${projectKey}/epics/${epicKey}`, {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      }),
+    onSuccess: invalidate,
+  });
+
+  const remove = useMutation({
+    mutationFn: (epicKey: string) =>
+      apiRequest<void>(`/projects/${projectKey}/epics/${epicKey}`, { method: 'DELETE' }),
+    onSuccess: invalidate,
+  });
+
+  const assign = useMutation({
+    mutationFn: ({ issueKeys, epicNumber }: { issueKeys: string[]; epicNumber: number | null }) =>
+      apiRequest<{ updated: number; epicNumber: number | null; epicName: string | null }>(
+        `/projects/${projectKey}/epic-assign`,
+        { method: 'POST', body: JSON.stringify({ issueKeys, epicNumber }) },
+      ),
+    onSuccess: invalidate,
+  });
+
+  return { create, update, remove, assign };
 }

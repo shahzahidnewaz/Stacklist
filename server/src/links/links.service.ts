@@ -31,7 +31,7 @@ export class LinksService {
   }
 
   async link(bugKey: string, storyKey: string, actor: AuthenticatedUser) {
-    const bug = await this.resolveIssue(bugKey, actor);
+    const bug = await this.resolveIssue(bugKey, actor, 'ISSUE_LINK');
 
     if (bug.type !== 'BUG') {
       throw problems.linkInvalid('Only a Bug may link to a Story.');
@@ -64,7 +64,7 @@ export class LinksService {
   }
 
   async unlink(bugKey: string, storyKey: string, actor: AuthenticatedUser) {
-    const bug = await this.resolveIssue(bugKey, actor);
+    const bug = await this.resolveIssue(bugKey, actor, 'ISSUE_LINK');
     const story = await this.resolveIssue(storyKey, actor);
 
     const existing = await this.prisma.issueLink.findUnique({
@@ -77,11 +77,24 @@ export class LinksService {
     });
   }
 
-  private async resolveIssue(issueKey: string, actor: AuthenticatedUser) {
+  private async resolveIssue(
+    issueKey: string,
+    actor: AuthenticatedUser,
+    permission?: 'ISSUE_LINK',
+  ) {
     const match = /^([A-Za-z]{2,10})-(\d+)$/.exec(issueKey.trim());
     if (!match) throw problems.notFound(`No issue with the key ${issueKey}.`);
 
-    const project = await this.projects.requireMembership(match[1].toUpperCase(), actor);
+    const projectKey = match[1].toUpperCase();
+    const project = permission
+      ? await this.projects.requirePermission(
+          projectKey,
+          actor,
+          permission,
+          'Your role does not allow linking issues.',
+        )
+      : await this.projects.requireMembership(projectKey, actor);
+
     const issue = await this.prisma.issue.findUnique({
       where: { projectId_number: { projectId: project.id, number: Number(match[2]) } },
     });
