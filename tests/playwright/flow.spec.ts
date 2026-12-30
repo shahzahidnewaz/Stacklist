@@ -8,44 +8,67 @@ async function signIn(page: import('@playwright/test').Page, email: string) {
   await expect(page).toHaveURL(/\/projects$/);
 }
 
-test('my work lists assigned issues grouped by status', async ({ page }) => {
+test('landing page renders for a signed-out visitor', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
 
-  await signIn(page, 'karim@stacklist.local');
-  await page.goto('/my-work');
-
-  await expect(page.getByRole('heading', { name: 'My work' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: /To do/ })).toBeVisible();
-  await expect(page.getByRole('link', { name: /ECOM-/ }).first()).toBeVisible();
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(page.getByRole('link', { name: /get started/i })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
-test('issue page keeps the required headings and fields', async ({ page }) => {
+test('flow: organizations, project tabs, issue, chat', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
 
-  await signIn(page, 'karim@stacklist.local');
-  await page.goto('/issues/ECOM-125');
+  await signIn(page, 'rahim@stacklist.local');
+  await expect(page.getByRole('heading', { name: 'Your organizations' })).toBeVisible();
 
-  await expect(page.getByRole('heading', { name: /Comments/ })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Activity' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Linked stories' })).toBeVisible();
+  await page.getByRole('link', { name: 'Acme Digital' }).click();
+  await expect(page.getByRole('heading', { name: 'Acme Digital' })).toBeVisible();
+
+  await page.getByRole('link', { name: 'E-Commerce Platform' }).click();
+  await expect(page).toHaveURL(/\/projects\/ECOM\/summary$/);
+  await expect(page.getByRole('heading', { name: 'Summary' })).toBeVisible();
+
+  for (const tab of ['Backlog', 'Sprints', 'Board', 'Epics', 'Team', 'Chat', 'Settings']) {
+    await page.getByRole('link', { name: tab, exact: true }).click();
+    await expect(page.getByRole('heading', { name: tab })).toBeVisible();
+  }
+
+  await page.getByRole('link', { name: 'Backlog', exact: true }).click();
+  await page.getByRole('link', { name: 'ECOM-110', exact: true }).click();
+  await expect(page).toHaveURL(/\/issues\/ECOM-110$/);
   await expect(page.getByRole('heading', { name: 'Description' })).toBeVisible();
-  await expect(page.getByLabel('Status')).toHaveValue('In Review');
-  await expect(page.locator('ol.activity-list li').first()).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Comment', exact: true })).toBeVisible();
+
+  for (const tab of ['Comments', 'Checklist', 'Links', 'Time', 'Files', 'Activity']) {
+    await page.getByRole('tab', { name: new RegExp(`^${tab}`) }).click();
+  }
+
   expect(errors).toEqual([]);
 });
 
-test('issue page status flow only offers allowed transitions', async ({ page }) => {
+test('my work, dashboard, notifications, profile, help', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+
   await signIn(page, 'karim@stacklist.local');
-  await page.goto('/issues/ECOM-101');
 
-  await expect(page.getByLabel('Status')).toHaveValue('In Progress');
+  await page.goto('/my-work');
+  await expect(page.getByRole('heading', { name: 'My work' })).toBeVisible();
 
-  const flow = page.getByRole('list', { name: 'Workflow' });
-  await expect(flow.getByRole('button', { name: 'To Do' })).toBeEnabled();
-  await expect(flow.getByRole('button', { name: 'In Review' })).toBeEnabled();
-  await expect(flow.getByRole('button', { name: 'Done' })).toBeDisabled();
+  await page.goto('/dashboard');
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+
+  await page.goto('/notifications');
+  await expect(page.getByRole('heading', { name: 'Notifications' })).toBeVisible();
+
+  await page.goto('/profile');
+  await expect(page.getByRole('heading', { name: 'Profile' })).toBeVisible();
+
+  await page.goto('/help');
+  await expect(page.getByRole('heading', { name: 'How Stacklist works' })).toBeVisible();
+
+  expect(errors).toEqual([]);
 });

@@ -1,4 +1,3 @@
-
 generator client {
   provider = "prisma-client-js"
 }
@@ -11,10 +10,32 @@ datasource db {
 
 enum SystemRole {
   ADMIN
-  PROJECT_MANAGER
-  TEAM_MEMBER
+  PM
+  MEMBER
 
   @@map("system_role")
+}
+
+enum ProjectRole {
+  PM
+  MEMBER
+
+  @@map("project_role")
+}
+
+enum OrgRole {
+  OWNER
+  MEMBER
+
+  @@map("org_role")
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+
+  @@map("invitation_status")
 }
 
 enum IssueType {
@@ -26,7 +47,7 @@ enum IssueType {
 }
 
 enum IssueStatus {
-  TO_DO
+  TODO
   IN_PROGRESS
   IN_REVIEW
   DONE
@@ -35,67 +56,142 @@ enum IssueStatus {
 }
 
 enum Priority {
-  LOWEST
-  LOW
-  MEDIUM
+  CRITICAL
   HIGH
-  HIGHEST
+  MEDIUM
+  LOW
 
   @@map("priority")
-}
-
-enum Severity {
-  MINOR
-  MAJOR
-  CRITICAL
-  BLOCKER
-
-  @@map("severity")
 }
 
 enum SprintStatus {
   PLANNED
   ACTIVE
-  CLOSED
+  COMPLETED
 
   @@map("sprint_status")
 }
 
-model User {
-  id           BigInt   @id @default(autoincrement())
-  fullName     String   @map("full_name") @db.VarChar(120)
-  email        String   @unique @db.VarChar(254)
-  passwordHash String   @map("password_hash")
-  role         SystemRole @default(TEAM_MEMBER)
-  isActive     Boolean  @default(true) @map("is_active")
-  mustResetPw  Boolean  @default(true) @map("must_reset_pw")
-  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+enum RemovalReason {
+  SPRINT_COMPLETED
+  MOVED_TO_OTHER_SPRINT
+  MANUAL
 
-  managedProjects  Project[]        @relation("ProjectManager")
+  @@map("removal_reason")
+}
+
+enum LinkKind {
+  BLOCKS
+  RELATES
+  DUPLICATES
+
+  @@map("link_kind")
+}
+
+enum ProblemStatus {
+  OPEN
+  RESOLVED
+
+  @@map("problem_status")
+}
+
+enum FeedbackKind {
+  IDEA
+  PROBLEM
+  THANKS
+
+  @@map("feedback_kind")
+}
+
+enum NotificationType {
+  ASSIGNED
+  MENTIONED
+  REVIEW_REQUESTED
+  REVIEW_RETURNED
+  PROBLEM_ASSIGNED
+  PROBLEM_RESOLVED
+  CHAT_MENTION
+  CHAT_REPLY
+  FEEDBACK
+  INVITATION
+
+  @@map("notification_type")
+}
+
+model User {
+  id           BigInt     @id @default(autoincrement())
+  fullName     String     @map("full_name") @db.VarChar(120)
+  email        String     @unique @db.VarChar(254)
+  passwordHash String     @map("password_hash")
+  avatar       Bytes?
+  avatarType   String?    @map("avatar_type") @db.VarChar(120)
+  role         SystemRole @default(MEMBER)
+  isActive     Boolean    @default(true) @map("is_active")
+  mustResetPw  Boolean    @default(true) @map("must_reset_pw")
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  managedProjects  Project[]            @relation("ProjectManager")
   memberships      ProjectMember[]
-  assignedIssues   Issue[]          @relation("IssueAssignee")
-  reportedIssues   Issue[]          @relation("IssueReporter")
-  createdLinks     IssueLink[]
+  assignedIssues   Issue[]              @relation("IssueAssignee")
+  reportedIssues   Issue[]              @relation("IssueReporter")
   comments         Comment[]
+  attachments      Attachment[]
+  timeLogs         TimeLog[]
+  notifications    Notification[]       @relation("recipient")
+  caused           Notification[]       @relation("actor")
+  problemsReported Problem[]            @relation("problemReporter")
+  problemsAssigned Problem[]            @relation("problemAssignee")
+  problemsResolved Problem[]            @relation("problemResolver")
+  chatMessages     ChatMessage[]        @relation("chatAuthor")
+  feedback         Feedback[]           @relation("feedbackAuthor")
   activities       Activity[]
+  organizations    OrganizationMember[]
+  invitations      Invitation[]         @relation("invitee")
+  invitationsSent  Invitation[]         @relation("inviter")
   refreshTokens    RefreshToken[]
 
   @@map("users")
 }
 
 model RefreshToken {
-  id        BigInt    @id @default(autoincrement())
-  userId    BigInt    @map("user_id")
-  tokenHash String    @unique @map("token_hash")
-  issuedAt  DateTime  @default(now()) @map("issued_at") @db.Timestamptz(6)
-  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
-  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
-  replacedBy String?  @map("replaced_by")
+  id         BigInt    @id @default(autoincrement())
+  userId     BigInt    @map("user_id")
+  tokenHash  String    @unique @map("token_hash")
+  issuedAt   DateTime  @default(now()) @map("issued_at") @db.Timestamptz(6)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(6)
+  replacedBy String?   @map("replaced_by")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([userId, revokedAt], map: "refresh_tokens_user")
   @@map("refresh_tokens")
+}
+
+model Organization {
+  id        BigInt   @id @default(autoincrement())
+  name      String   @db.VarChar(120)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  members     OrganizationMember[]
+  projects    Project[]
+  invitations Invitation[]
+
+  @@map("organizations")
+}
+
+model OrganizationMember {
+  organizationId BigInt   @map("organization_id")
+  userId         BigInt   @map("user_id")
+  role           OrgRole  @default(MEMBER)
+  joinedAt       DateTime @default(now()) @map("joined_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user         User         @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([organizationId, userId])
+  @@index([userId], map: "organization_members_user")
+  @@map("organization_members")
 }
 
 model Project {
@@ -106,21 +202,66 @@ model Project {
   objectives      String   @default("")
   startDate       DateTime @map("start_date") @db.Date
   endDate         DateTime @map("end_date") @db.Date
+  timezone        String   @default("Asia/Dhaka") @db.VarChar(64)
+  organizationId  BigInt   @map("organization_id")
   managerId       BigInt   @map("manager_id")
-  nextIssueNumber Int      @default(1) @map("next_issue_number")
+  nextIssueNumber Int      @default(101) @map("next_issue_number")
   nextEpicNumber  Int      @default(1) @map("next_epic_number")
+  boardConfig     Json     @default("{}") @map("board_config")
   isArchived      Boolean  @default(false) @map("is_archived")
+  archivedAt      DateTime? @map("archived_at") @db.Timestamptz(6)
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  manager    User            @relation("ProjectManager", fields: [managerId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  members    ProjectMember[]
-  issues     Issue[]
-  sprints    Sprint[]
-  epics      Epic[]
-  activities Activity[]
-  roleGrants ProjectRoleGrant[]
+  manager      User              @relation("ProjectManager", fields: [managerId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  members      ProjectMember[]
+  issues       Issue[]
+  sprints      Sprint[]
+  epics        Epic[]
+  activities   Activity[]
+  invitations  Invitation[]
+  problems     Problem[]
+  chat         ChatMessage[]
+  feedback     Feedback[]
+  notifications Notification[]
 
   @@map("projects")
+}
+
+model ProjectMember {
+  projectId BigInt      @map("project_id")
+  userId    BigInt      @map("user_id")
+  role      ProjectRole @default(MEMBER)
+  addedAt   DateTime    @default(now()) @map("added_at") @db.Timestamptz(6)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user    User    @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([projectId, userId])
+  @@index([userId], map: "project_members_user")
+  @@map("project_members")
+}
+
+model Invitation {
+  id             BigInt           @id @default(autoincrement())
+  organizationId BigInt           @map("organization_id")
+  projectId      BigInt           @map("project_id")
+  userId         BigInt           @map("user_id")
+  invitedById    BigInt           @map("invited_by_id")
+  role           ProjectRole      @default(MEMBER)
+  status         InvitationStatus @default(PENDING)
+  needsApproval  Boolean          @default(false) @map("needs_approval")
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  respondedAt    DateTime?        @map("responded_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  project      Project      @relation(fields: [projectId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user         User         @relation("invitee", fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  invitedBy    User         @relation("inviter", fields: [invitedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([userId, status], map: "invitations_user")
+  @@index([projectId, status], map: "invitations_project")
+  @@map("invitations")
 }
 
 model Epic {
@@ -132,118 +273,13 @@ model Epic {
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
 
-  project Project @relation(fields: [projectId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  project Project  @relation(fields: [projectId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   issues  Issue[]
+  sprints Sprint[]
 
   @@unique([projectId, number])
   @@index([projectId, number], map: "epics_project")
   @@map("epics")
-}
-
-model Role {
-  id          BigInt   @id @default(autoincrement())
-  key         String   @unique @db.VarChar(50)
-  name        String   @db.VarChar(80)
-  description String   @default("")
-  permissions String[]
-  isSystem    Boolean  @default(false) @map("is_system")
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
-
-  members ProjectMember[]
-  grants  ProjectRoleGrant[]
-
-  @@map("roles")
-}
-
-model ProjectRoleGrant {
-  projectId   BigInt   @map("project_id")
-  roleId      BigInt   @map("role_id")
-  permissions String[]
-  updatedAt   DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
-
-  project Project @relation(fields: [projectId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  role    Role    @relation(fields: [roleId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-
-  @@id([projectId, roleId])
-  @@map("project_role_grants")
-}
-
-model ProjectMember {
-  projectId BigInt   @map("project_id")
-  userId    BigInt   @map("user_id")
-  roleId    BigInt   @map("role_id")
-  addedAt   DateTime @default(now()) @map("added_at") @db.Timestamptz(6)
-
-  project Project @relation(fields: [projectId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  user    User    @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  role    Role    @relation(fields: [roleId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-
-  @@id([projectId, userId])
-  @@map("project_members")
-}
-
-model Issue {
-  id          BigInt      @id @default(autoincrement())
-  projectId   BigInt      @map("project_id")
-  number      Int
-  type        IssueType
-  title       String      @db.VarChar(200)
-  description String      @default("")
-  status      IssueStatus @default(TO_DO)
-  priority    Priority    @default(MEDIUM)
-  storyPoints Int?        @map("story_points") @db.SmallInt
-  assigneeId  BigInt?     @map("assignee_id")
-  reporterId  BigInt      @map("reporter_id")
-  epicId      BigInt?     @map("epic_id")
-  backlogRank Decimal     @map("backlog_rank") @db.Decimal(20, 10)
-  version     Int         @default(1)
-  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime    @default(now()) @map("updated_at") @db.Timestamptz(6)
-  doneAt      DateTime?   @map("done_at") @db.Timestamptz(6)
-
-  project     Project        @relation(fields: [projectId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  assignee    User?          @relation("IssueAssignee", fields: [assigneeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  reporter    User           @relation("IssueReporter", fields: [reporterId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  epic        Epic?          @relation(fields: [epicId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  bugDetails  BugDetails?
-  sprintLinks SprintIssue[]
-  comments    Comment[]
-  linksAsBug  IssueLink[]    @relation("BugLinks")
-  linksAsStory IssueLink[]   @relation("StoryLinks")
-
-  @@unique([projectId, number])
-  @@index([projectId, status, type, priority, assigneeId], map: "issues_filter")
-  @@index([projectId, backlogRank], map: "issues_rank")
-  @@index([epicId], map: "issues_epic")
-  @@map("issues")
-}
-
-model BugDetails {
-  issueId           BigInt   @id @map("issue_id")
-  environment       String   @db.VarChar(255)
-  stepsToReproduce  String   @map("steps_to_reproduce")
-  expectedResult    String   @map("expected_result")
-  actualResult      String   @map("actual_result")
-  severity          Severity
-
-  issue Issue @relation(fields: [issueId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-
-  @@map("bug_details")
-}
-
-model IssueLink {
-  bugId     BigInt   @map("bug_id")
-  storyId   BigInt   @map("story_id")
-  createdBy BigInt   @map("created_by")
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-
-  bug   Issue @relation("BugLinks", fields: [bugId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  story Issue @relation("StoryLinks", fields: [storyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  user  User  @relation(fields: [createdBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
-
-  @@id([bugId, storyId])
-  @@map("issue_links")
 }
 
 model Sprint {
@@ -257,27 +293,169 @@ model Sprint {
   committedPoints Int?         @map("committed_points")
   completedPoints Int?         @map("completed_points")
   startedAt       DateTime?    @map("started_at") @db.Timestamptz(6)
-  closedAt        DateTime?    @map("closed_at") @db.Timestamptz(6)
+  completedAt     DateTime?    @map("completed_at") @db.Timestamptz(6)
+  retroWell       String       @default("") @map("retro_well")
+  retroImprove    String       @default("") @map("retro_improve")
+  epicId          BigInt?      @map("epic_id")
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
 
   project Project       @relation(fields: [projectId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  epic    Epic?         @relation(fields: [epicId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   issues  SprintIssue[]
+  direct  Issue[]       @relation("SprintIssues")
 
+  @@index([projectId], map: "sprints_project")
   @@map("sprints")
 }
 
 model SprintIssue {
-  sprintId       BigInt    @map("sprint_id")
-  issueId        BigInt    @map("issue_id")
-  isOpen         Boolean   @default(true) @map("is_open")
-  addedAfterStart Boolean  @default(false) @map("added_after_start")
-  addedAt        DateTime  @default(now()) @map("added_at") @db.Timestamptz(6)
-  removedAt      DateTime? @map("removed_at") @db.Timestamptz(6)
+  sprintId       BigInt         @map("sprint_id")
+  issueId        BigInt         @map("issue_id")
+  addedAt        DateTime       @default(now()) @map("added_at") @db.Timestamptz(6)
+  removedAt      DateTime?      @map("removed_at") @db.Timestamptz(6)
+  removalReason  RemovalReason? @map("removal_reason")
+  pointsAtStart  Int?           @map("points_at_start")
+  addedAfterStart Boolean       @default(false) @map("added_after_start")
 
   sprint Sprint @relation(fields: [sprintId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   issue  Issue  @relation(fields: [issueId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@id([sprintId, issueId])
+  @@index([issueId], map: "sprint_issues_issue")
   @@map("sprint_issues")
+}
+
+model Issue {
+  id                 BigInt      @id @default(autoincrement())
+  projectId          BigInt      @map("project_id")
+  number             Int
+  key                String      @unique @db.VarChar(20)
+  type               IssueType
+  title              String      @db.VarChar(200)
+  description        String      @default("")
+  status             IssueStatus @default(TODO)
+  priority           Priority    @default(MEDIUM)
+  storyPoints        Int?        @map("story_points") @db.SmallInt
+  estimateMinutes    Int?        @map("estimate_minutes")
+  timerStartedAt     DateTime?   @map("timer_started_at") @db.Timestamptz(6)
+  timerLimitMinutes  Int?        @map("timer_limit_minutes")
+  dueDate            DateTime?   @map("due_date") @db.Date
+  labels             String[]    @default([])
+  rank               Float       @default(1000000000)
+  assigneeId         BigInt?     @map("assignee_id")
+  reporterId         BigInt      @map("reporter_id")
+  sprintId           BigInt?     @map("sprint_id")
+  epicId             BigInt?     @map("epic_id")
+  parentId           BigInt?     @map("parent_id")
+  version            Int         @default(1)
+  reopenedAt         DateTime?   @map("reopened_at") @db.Timestamptz(6)
+  reviewNote         String?     @map("review_note")
+  sideColumn         String?     @map("side_column") @db.VarChar(64)
+  deletedAt          DateTime?   @map("deleted_at") @db.Timestamptz(6)
+  createdAt          DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime    @default(now()) @map("updated_at") @db.Timestamptz(6)
+  doneAt             DateTime?   @map("done_at") @db.Timestamptz(6)
+
+  project      Project          @relation(fields: [projectId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  assignee     User?            @relation("IssueAssignee", fields: [assigneeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  reporter     User             @relation("IssueReporter", fields: [reporterId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  sprint       Sprint?          @relation("SprintIssues", fields: [sprintId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  epic         Epic?            @relation(fields: [epicId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  parent       Issue?           @relation("children", fields: [parentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  children     Issue[]          @relation("children")
+  bugDetails   BugDetails?
+  linksFrom    IssueLink[]      @relation("linkFrom")
+  linksTo      IssueLink[]      @relation("linkTo")
+  comments     Comment[]
+  checklist    ChecklistItem[]
+  attachments  Attachment[]
+  timeLogs     TimeLog[]
+  notifications Notification[]
+  problems     Problem[]
+  activities   Activity[]
+  sprintLinks  SprintIssue[]
+
+  @@unique([projectId, number])
+  @@index([projectId, deletedAt, sprintId], map: "issues_filter")
+  @@index([assigneeId], map: "issues_assignee")
+  @@index([epicId], map: "issues_epic")
+  @@index([parentId], map: "issues_parent")
+  @@map("issues")
+}
+
+model BugDetails {
+  issueId          BigInt   @id @map("issue_id")
+  environment      String   @db.VarChar(255)
+  stepsToReproduce String   @map("steps_to_reproduce")
+  expectedResult   String   @map("expected_result")
+  actualResult     String   @map("actual_result")
+  severity         Priority
+
+  issue Issue @relation(fields: [issueId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@map("bug_details")
+}
+
+model IssueLink {
+  id        BigInt   @id @default(autoincrement())
+  fromId    BigInt   @map("from_id")
+  toId      BigInt   @map("to_id")
+  kind      LinkKind
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  from Issue @relation("linkFrom", fields: [fromId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  to   Issue @relation("linkTo", fields: [toId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([fromId, toId])
+  @@index([toId], map: "issue_links_to")
+  @@map("issue_links")
+}
+
+model ChecklistItem {
+  id        BigInt   @id @default(autoincrement())
+  issueId   BigInt   @map("issue_id")
+  text      String   @db.VarChar(255)
+  done      Boolean  @default(false)
+  position  Int      @default(0)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  issue Issue @relation(fields: [issueId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([issueId], map: "checklist_items_issue")
+  @@map("checklist_items")
+}
+
+model Attachment {
+  id         BigInt   @id @default(autoincrement())
+  issueId    BigInt   @map("issue_id")
+  uploaderId BigInt   @map("uploader_id")
+  name       String   @db.VarChar(255)
+  mimeType   String   @default("application/octet-stream") @map("mime_type") @db.VarChar(120)
+  size       Int
+  data       Bytes
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  issue    Issue @relation(fields: [issueId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  uploader User  @relation(fields: [uploaderId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([issueId], map: "attachments_issue")
+  @@map("attachments")
+}
+
+model TimeLog {
+  id        BigInt   @id @default(autoincrement())
+  issueId   BigInt   @map("issue_id")
+  userId    BigInt   @map("user_id")
+  minutes   Int
+  spentOn   DateTime @map("spent_on") @db.Date
+  note      String   @default("")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  issue Issue @relation(fields: [issueId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user  User  @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([issueId], map: "time_logs_issue")
+  @@map("time_logs")
 }
 
 model Comment {
@@ -288,15 +466,99 @@ model Comment {
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   editedAt  DateTime? @map("edited_at") @db.Timestamptz(6)
 
-  issue  Issue @relation(fields: [issueId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  issue  Issue @relation(fields: [issueId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   author User  @relation(fields: [authorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
+  @@index([issueId], map: "comments_issue")
   @@map("comments")
+}
+
+model ChatMessage {
+  id         BigInt    @id @default(autoincrement())
+  projectId  BigInt    @map("project_id")
+  authorId   BigInt    @map("author_id")
+  parentId   BigInt?   @map("parent_id")
+  body       String
+  mentionIds BigInt[]  @default([]) @map("mention_ids")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  editedAt   DateTime? @map("edited_at") @db.Timestamptz(6)
+
+  project Project       @relation(fields: [projectId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  author  User          @relation("chatAuthor", fields: [authorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  parent  ChatMessage?  @relation("thread", fields: [parentId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  replies ChatMessage[] @relation("thread")
+
+  @@index([projectId, createdAt], map: "chat_messages_project")
+  @@index([parentId], map: "chat_messages_parent")
+  @@map("chat_messages")
+}
+
+model Feedback {
+  id        BigInt       @id @default(autoincrement())
+  projectId BigInt       @map("project_id")
+  authorId  BigInt       @map("author_id")
+  kind      FeedbackKind @default(IDEA)
+  body      String
+  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  author  User    @relation("feedbackAuthor", fields: [authorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([projectId, createdAt], map: "feedback_project")
+  @@map("feedback")
+}
+
+model Problem {
+  id           BigInt        @id @default(autoincrement())
+  projectId    BigInt        @map("project_id")
+  title        String        @db.VarChar(200)
+  details      String        @default("")
+  reporterId   BigInt        @map("reporter_id")
+  assigneeId   BigInt        @map("assignee_id")
+  issueId      BigInt?       @map("issue_id")
+  status       ProblemStatus @default(OPEN)
+  resolution   String        @default("")
+  resolvedAt   DateTime?     @map("resolved_at") @db.Timestamptz(6)
+  resolvedById BigInt?       @map("resolved_by_id")
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  project    Project @relation(fields: [projectId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  reporter   User    @relation("problemReporter", fields: [reporterId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  assignee   User    @relation("problemAssignee", fields: [assigneeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  resolvedBy User?   @relation("problemResolver", fields: [resolvedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  issue      Issue?  @relation(fields: [issueId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([projectId, status], map: "problems_project")
+  @@index([assigneeId, status], map: "problems_assignee")
+  @@map("problems")
+}
+
+model Notification {
+  id        BigInt           @id @default(autoincrement())
+  userId    BigInt           @map("user_id")
+  type      NotificationType
+  issueId   BigInt?          @map("issue_id")
+  actorId   BigInt?          @map("actor_id")
+  message   String
+  link      String?
+  projectId BigInt?          @map("project_id")
+  readAt    DateTime?        @map("read_at") @db.Timestamptz(6)
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user    User     @relation("recipient", fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  actor   User?    @relation("actor", fields: [actorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  issue   Issue?   @relation(fields: [issueId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  project Project? @relation(fields: [projectId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([userId, readAt, createdAt], map: "notifications_user")
+  @@index([userId, projectId, createdAt], map: "notifications_user_project")
+  @@map("notifications")
 }
 
 model Activity {
   id         BigInt   @id @default(autoincrement())
   projectId  BigInt   @map("project_id")
+  issueId    BigInt?  @map("issue_id")
   entityType String   @map("entity_type") @db.VarChar(20)
   entityId   BigInt   @map("entity_id")
   actorId    BigInt   @map("actor_id")
@@ -307,8 +569,11 @@ model Activity {
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   project Project @relation(fields: [projectId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  issue   Issue?  @relation(fields: [issueId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   actor   User    @relation(fields: [actorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@index([entityType, entityId, createdAt], map: "activities_entity")
+  @@index([issueId, createdAt], map: "activities_issue")
+  @@index([projectId, createdAt], map: "activities_project")
   @@map("activities")
 }

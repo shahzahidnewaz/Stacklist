@@ -1,11 +1,12 @@
 import { Injectable } from '@nestjs/common';
-import { IssueStatus, Prisma, SprintStatus } from '@prisma/client';
+import { IssueStatus, IssueType, Prisma, Priority, SprintStatus } from '@prisma/client';
+import { AccessService } from '../access/access.service';
 import { problems } from '../common/problem-details.exception';
 import { PrismaService } from '../prisma/prisma.module';
-import { ProjectsService } from '../projects/projects.service';
 import type { AuthenticatedUser } from '../auth/jwt-auth.guard';
 
-const DAY = 24 * 60 * 60 * 1000;
+const DAY = 86_400_000;
+const WEEK = 7 * DAY;
 
 export interface DashboardQuery {
   project?: string;
@@ -14,49 +15,170 @@ export interface DashboardQuery {
   type?: string;
 }
 
+const STATUS_ORDER: IssueStatus[] = ['TODO', 'IN_PROGRESS', 'IN_REVIEW', 'DONE'];
+const TYPE_ORDER: IssueType[] = ['STORY', 'TASK', 'BUG'];
+const PRIORITY_ORDER: Priority[] = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'];
+
 @Injectable()
 export class ReportsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly projects: ProjectsService,
+    private readonly access: AccessService,
   ) {}
 
+  async summary(projectKey: string, actor: AuthenticatedUser) {
+    const project = await this.access.requireMember(projectKey, actor);
+
+    const [issues, sprint, waiting] = await Promise.all([
+      this.prisma.issue.findMany({
+        where: { projectId: project.id, deletedAt: null },
+        select: {
+          key: true,
+          title: true,
+          status: true,
+          priority: true,
+          storyPoints: true,
+          assigneeId: true,
+          reviewNote: true,
+          updatedAt: true,
+          assignee: { select: { fullName: true } },
+        },
+      }),
+      this.prisma.sprint.findFirst({
+        where: { projectId: project.id, status: 'ACTIVE' },
+        orderBy: { startedAt: 'desc' },
+        include: {
+          issues: {
+            where: { removedAt: null, issue: { deletedAt: null } },
+            select: { issue: { select: { status: true, storyPoints: true } } },
+          },
+        },
+      }),
+      this.prisma.issue.findMany({
+        where: { projectId: project.id, deletedAt: null, status: 'IN_REVIEW' },
+        orderBy: [{ priority: 'asc' }, { updatedAt: 'asc' }],
+        take: 20,
+        select: {
+          key: true,
+          title: true,
+          status: true,
+          priority: true,
+          storyPoints: true,
+          reviewNote: true,
+          updatedAt: true,
+          assignee: { select: { fullName: true } },
+        },
+      }),
+    ]);
+
+    const now = new Date();
+    const weekAgo = now.getTime() - WEEK;
+
+    const byStatus = (status: IssueStatus) => issues.filter((i) => i.status === status).length;
+
+    return {
+      stats: [
+        {
+          label: 'Completed',
+          value: issues.filter((i) => i.status === 'DONE' && i.updatedAt.getTime() >= weekAgo).length,
+          hint: 'Done in the last 7 days',
+        },
+        { label: 'In progress', value: byStatus('IN_PROGRESS'), hint: 'Being worked on now' },
+        { label: 'In review', value: byStatus('IN_REVIEW'), hint: 'Waiting for the PM' },
+        {
+          label: 'Unassigned',
+          value: issues.filter((i) => i.assigneeId === null && i.status !== 'DONE').length,
+          hint: 'Open issues with no owner',
+        },
+      ],
+      byStatus: STATUS_ORDER.map((status) => ({
+        label: status,
+        count: byStatus(status),
+      })),
+      activeSprint: sprint ? this.toSprintProgress(sprint) : null,
+      waitingForReview: waiting.map((issue) => this.toSummaryIssue(issue)),
+    };
+  }
+
+  async myWork(actor: AuthenticatedUser) {
+    const issues = await this.prisma.issue.findMany({
+      where: { assigneeId: actor.id, deletedAt: null, status: { not: 'DONE' } },
+      orderBy: [{ dueDate: 'asc' }, { priority: 'asc' }, { id: 'asc' }],
+      include: {
+        project: { select: { key: true, name: true } },
+        sprint: { select: { id: true, name: true } },
+        epic: { select: { number: true, name: true } },
+      },
+    });
+
+    const today = new Date().toISOString().slice(0, 10);
+
+    return {
+      stats: [
+        {
+          label: 'Assigned to me',
+          value: issues.length,
+          hint: 'Open issues you own',
+        },
+        {
+          label: 'Due soon',
+          value: issues.filter((i) => i.dueDate && i.dueDate.toISOString().slice(0, 10) <= addDays(today, 3)).length,
+          hint: 'Within the next 3 days',
+        },
+        {
+          label: 'In review',
+          value: issues.filter((i) => i.status === 'IN_REVIEW').length,
+          hint: 'Waiting on someone else',
+        },
+        {
+          label: 'In progress',
+          value: issues.filter((i) => i.status === 'IN_PROGRESS').length,
+          hint: 'Started but not finished',
+        },
+      ],
+      overdue: issues
+        .filter((i) => i.dueDate && i.dueDate.toISOString().slice(0, 10) < today)
+        .map((i) => this.toWorkItem(i)),
+      active: issues
+        .filter((i) => i.status === 'IN_PROGRESS' || i.status === 'IN_REVIEW')
+        .map((i) => this.toWorkItem(i)),
+      todo: issues.filter((i) => i.status === 'TODO').map((i) => this.toWorkItem(i)),
+    };
+  }
 
   async burndown(sprintId: string, actor: AuthenticatedUser) {
-    const sprint = await this.requireSprint(sprintId, actor, 'REPORT_VIEW');
+    const sprint = await this.requireSprint(sprintId, actor);
 
-    const members = sprint.issues.filter((link) => link.removedAt === null);
     const history = sprint.issues;
-    const committed = sprint.committedPoints ?? this.sumPoints(members);
+    const pointsById = new Map(
+      history.map((link) => [
+        link.issueId.toString(),
+        link.pointsAtStart ?? link.issue.storyPoints ?? 0,
+      ]),
+    );
 
     const transitions = await this.prisma.activity.findMany({
       where: {
         projectId: sprint.projectId,
-        entityType: 'ISSUE',
+        issueId: { in: history.map((link) => link.issueId) },
         field: 'status',
-        entityId: { in: history.map((link) => link.issueId) },
       },
       orderBy: { createdAt: 'asc' },
     });
 
-    const pointsById = new Map(history.map((link) => [link.issueId.toString(), link.issue.storyPoints ?? 0]));
+    const movesByIssue = new Map<string, { at: Date; to: string | null }[]>();
+    for (const row of transitions) {
+      const id = row.issueId?.toString();
+      if (!id) continue;
+      const list = movesByIssue.get(id) ?? [];
+      list.push({ at: row.createdAt, to: row.newValue });
+      movesByIssue.set(id, list);
+    }
 
     const start = startOfDay(sprint.startDate);
     const end = startOfDay(sprint.endDate);
     const days = Math.round((end.getTime() - start.getTime()) / DAY) + 1;
-
-    const moves = transitions.map((row) => ({
-      issueId: row.entityId.toString(),
-      at: row.createdAt,
-      to: row.newValue,
-    }));
-
-    const movesByIssue = new Map<string, typeof moves>();
-    for (const move of moves) {
-      const list = movesByIssue.get(move.issueId);
-      if (list) list.push(move);
-      else movesByIssue.set(move.issueId, [move]);
-    }
+    const committed = [...pointsById.values()].reduce((sum, value) => sum + value, 0);
 
     const series: { day: number; date: string; remainingPoints: number; completedPoints: number }[] = [];
 
@@ -83,7 +205,9 @@ export class ReportsService {
     const ideal = series.map((point) => ({
       day: point.day,
       remainingPoints:
-        days > 1 ? Math.max(0, committed - (committed * point.day) / (days - 1)) : 0,
+        days > 1
+          ? Math.round(Math.max(0, committed - (committed * point.day) / (days - 1)) * 10) / 10
+          : committed,
     }));
 
     return {
@@ -102,14 +226,14 @@ export class ReportsService {
   }
 
   async sprintReport(sprintId: string, actor: AuthenticatedUser) {
-    const sprint = await this.requireSprint(sprintId, actor, 'REPORT_VIEW');
-    const members = sprint.issues.filter((link) => link.removedAt === null);
-    const history = sprint.issues;
+    const sprint = await this.requireSprint(sprintId, actor);
 
-    const committed = sprint.committedPoints ?? this.sumPoints(history);
-    const completedIssues = members.filter((link) => link.issue.status === IssueStatus.DONE);
-    const completed = sprint.completedPoints ?? this.sumPoints(completedIssues);
-    const addedAfterStart = history.filter((link) => link.addedAfterStart);
+    const rows = sprint.issues;
+    const stayed = rows.filter((row) => row.removedAt === null);
+    const done = stayed.filter((row) => row.issue.status === IssueStatus.DONE);
+    const addedAfterStart = rows.filter((row) => row.addedAfterStart);
+    const pointsOf = (list: typeof rows) =>
+      list.reduce((sum, row) => sum + (row.issue.storyPoints ?? 0), 0);
 
     return {
       sprint: {
@@ -119,194 +243,121 @@ export class ReportsService {
         status: sprint.status,
         startDate: sprint.startDate.toISOString().slice(0, 10),
         endDate: sprint.endDate.toISOString().slice(0, 10),
-        closedAt: sprint.closedAt ? sprint.closedAt.toISOString() : null,
+        completedAt: sprint.completedAt ? sprint.completedAt.toISOString() : null,
+        retroWell: sprint.retroWell,
+        retroImprove: sprint.retroImprove,
       },
-      committedPoints: committed,
-      completedPoints: completed,
-      completionPercent: committed > 0 ? Math.round((completed / committed) * 100) : 0,
-      issuesCompleted: completedIssues.length,
-      issuesNotCompleted: history.length - completedIssues.length,
+      issueCount: rows.length,
+      doneCount: done.length,
+      totalPoints: pointsOf(rows),
+      donePoints: pointsOf(done),
+      unestimatedCount: rows.filter((row) => row.issue.storyPoints === null).length,
+      completionPercent: rows.length ? Math.round((done.length / rows.length) * 100) : 0,
       issuesAddedAfterStart: addedAfterStart.length,
-      pointsAddedAfterStart: this.sumPoints(addedAfterStart),
-      totalIssues: history.length,
+      pointsAddedAfterStart: pointsOf(addedAfterStart),
+      carriedOut: rows.filter((row) => row.removalReason === 'SPRINT_COMPLETED').length,
     };
   }
 
   async dashboard(actor: AuthenticatedUser, query: DashboardQuery) {
-    const memberProjects = await this.prisma.project.findMany({
-      where: { members: { some: { userId: actor.id } } },
-      select: { id: true, key: true, name: true, isArchived: true },
-      orderBy: { key: 'asc' },
+    const memberships = await this.prisma.projectMember.findMany({
+      where: { userId: actor.id },
+      select: { project: { select: { id: true, key: true, name: true, isArchived: true } } },
+      orderBy: { project: { key: 'asc' } },
     });
 
-    if (memberProjects.length === 0) {
-      return this.emptyDashboard();
-    }
+    const allProjects = memberships.map((row) => row.project);
 
-    const allowed = await this.projects.projectsGranting(
-      memberProjects.map((p) => p.id),
-      actor,
-      'DASHBOARD_VIEW',
-    );
-    if (allowed.length === 0) {
-      throw problems.forbiddenRole('Your role does not allow viewing the dashboard.');
-    }
-
-    memberProjects.splice(0, memberProjects.length, ...memberProjects.filter((p) => allowed.includes(p.id)));
-
-    let projectIds = memberProjects.map((p) => p.id);
+    let selected = allProjects;
     if (query.project) {
-      const match = memberProjects.find((p) => p.key === query.project!.toUpperCase());
-      if (!match) throw problems.notFound(`No project with the key ${query.project}.`);
-      projectIds = [match.id];
+      const match = allProjects.find((p) => p.key === query.project!.trim().toUpperCase());
+      if (!match) throw problems.notMember();
+      selected = [match];
     }
 
-    const issueWhere: Prisma.IssueWhereInput = { projectId: { in: projectIds } };
-    if (query.type) issueWhere.type = query.type.toUpperCase() as Prisma.IssueWhereInput['type'];
-    if (query.member) {
-      issueWhere.assigneeId = query.member === 'me' ? actor.id : this.parseId(query.member);
-    }
+    if (selected.length === 0) return this.emptyDashboard();
+
+    const ids = selected.map((p) => p.id);
+
+    const issueWhere: Prisma.IssueWhereInput = {
+      projectId: { in: ids },
+      deletedAt: null,
+      ...(query.type ? { type: query.type.toUpperCase() as IssueType } : {}),
+      ...(query.member
+        ? { assigneeId: query.member === 'me' ? actor.id : this.parseId(query.member) }
+        : {}),
+    };
 
     if (query.sprint) {
-      const sprint = await this.prisma.sprint.findFirst({
-        where: { id: this.parseId(query.sprint), projectId: { in: projectIds } },
-      });
-      if (!sprint) throw problems.notFound('No sprint with that id.');
-      issueWhere.sprintLinks = { some: { sprintId: sprint.id, removedAt: null } };
+      issueWhere.sprintLinks = {
+        some: {
+          sprintId: this.parseId(query.sprint),
+          OR: [{ removedAt: null }, { removalReason: 'SPRINT_COMPLETED' }],
+        },
+      };
     }
 
-    const params: unknown[] = [projectIds];
-    const clauses: string[] = ['i.project_id = ANY($1::bigint[])'];
+    const [issues, people] = await Promise.all([
+      this.prisma.issue.findMany({
+        where: issueWhere,
+        select: {
+          type: true,
+          priority: true,
+          status: true,
+          storyPoints: true,
+          assigneeId: true,
+          createdAt: true,
+          updatedAt: true,
+          assignee: { select: { fullName: true } },
+        },
+      }),
+      this.prisma.projectMember.findMany({
+        where: { projectId: { in: ids } },
+        select: { user: { select: { id: true, fullName: true } } },
+      }),
+    ]);
 
-    if (query.type) {
-      params.push(query.type.toUpperCase());
-      clauses.push(`i.type::text = $${params.length}`);
-    }
-    if (query.member) {
-      params.push(query.member === 'me' ? actor.id : this.parseId(query.member));
-      clauses.push(`i.assignee_id = $${params.length}`);
-    }
-    if (query.sprint) {
-      params.push(this.parseId(query.sprint));
-      clauses.push(
-        `EXISTS (SELECT 1 FROM sprint_issues si WHERE si.issue_id = i.id AND si.sprint_id = $${params.length} AND si.removed_at IS NULL)`,
-      );
-    }
+    const now = new Date();
+    const weekAgo = now.getTime() - WEEK;
 
-    const where = `WHERE ${clauses.join(' AND ')}`;
-
-    const [byProjectRows, byTypeRows, byPriorityRows, byStatusRows, severityRows, bugStatusRows, totalsRows] =
-      await Promise.all([
-        this.prisma.$queryRawUnsafe<{ project_id: bigint; n: bigint }[]>(
-          `SELECT i.project_id, COUNT(*)::bigint AS n FROM issues i ${where} GROUP BY i.project_id`,
-          ...params,
-        ),
-        this.prisma.$queryRawUnsafe<{ k: string; n: bigint }[]>(
-          `SELECT i.type::text AS k, COUNT(*)::bigint AS n FROM issues i ${where} GROUP BY i.type`,
-          ...params,
-        ),
-        this.prisma.$queryRawUnsafe<{ k: string; n: bigint }[]>(
-          `SELECT i.priority::text AS k, COUNT(*)::bigint AS n FROM issues i ${where} GROUP BY i.priority`,
-          ...params,
-        ),
-        this.prisma.$queryRawUnsafe<{ k: string; n: bigint }[]>(
-          `SELECT i.status::text AS k, COUNT(*)::bigint AS n FROM issues i ${where} GROUP BY i.status`,
-          ...params,
-        ),
-        this.prisma.$queryRawUnsafe<{ k: string; n: bigint }[]>(
-          `SELECT bd.severity::text AS k, COUNT(*)::bigint AS n
-           FROM issues i JOIN bug_details bd ON bd.issue_id = i.id
-           ${where} AND i.type = 'BUG' GROUP BY bd.severity`,
-          ...params,
-        ),
-        this.prisma.$queryRawUnsafe<{ k: string; n: bigint }[]>(
-          `SELECT i.status::text AS k, COUNT(*)::bigint AS n
-           FROM issues i ${where} AND i.type = 'BUG' GROUP BY i.status`,
-          ...params,
-        ),
-        this.prisma.$queryRawUnsafe<{ total: bigint; bugs: bigint; open: bigint; done_pts: bigint; open_pts: bigint }[]>(
-          `SELECT COUNT(*)::bigint AS total,
-                  COUNT(*) FILTER (WHERE i.type = 'BUG')::bigint AS bugs,
-                  COUNT(*) FILTER (WHERE i.status <> 'DONE')::bigint AS open,
-                  COALESCE(SUM(i.story_points) FILTER (WHERE i.status = 'DONE'), 0)::bigint AS done_pts,
-                  COALESCE(SUM(i.story_points) FILTER (WHERE i.status <> 'DONE'), 0)::bigint AS open_pts
-           FROM issues i ${where}`,
-          ...params,
-        ),
-      ]);
-
-    const toCounts = (rows: { k: string; n: bigint }[]) =>
-      rows.reduce<Record<string, number>>((acc, row) => {
-        acc[row.k] = Number(row.n);
-        return acc;
-      }, {});
-
-    const byProject: Record<string, number> = {};
-    for (const row of byProjectRows) byProject[row.project_id.toString()] = Number(row.n);
-
-    const byType = toCounts(byTypeRows);
-    const byPriority = toCounts(byPriorityRows);
-    const byStatus = toCounts(byStatusRows);
-    const bugsBySeverity = toCounts(severityRows);
-    const bugsByStatus = toCounts(bugStatusRows);
-
-    const summary = totalsRows[0];
-    const totalIssues = Number(summary?.total ?? 0);
-    const bugCount = Number(summary?.bugs ?? 0);
-    const openCount = Number(summary?.open ?? 0);
-    const completedPoints = Number(summary?.done_pts ?? 0);
-    const remainingPoints = Number(summary?.open_pts ?? 0);
+    const countBy = (order: readonly string[], pick: (issue: (typeof issues)[number]) => string) =>
+      order.map((label) => ({
+        label,
+        count: issues.filter((issue) => pick(issue) === label).length,
+      }));
 
     const activeSprints = await this.prisma.sprint.findMany({
-      where: { projectId: { in: projectIds }, status: SprintStatus.ACTIVE },
+      where: { projectId: { in: ids }, status: SprintStatus.ACTIVE },
       include: {
-        issues: { where: { removedAt: null }, include: { issue: { select: { status: true, storyPoints: true } } } },
+        issues: {
+          where: { removedAt: null, issue: { deletedAt: null } },
+          select: { issue: { select: { status: true } } },
+        },
       },
     });
 
-    const activeSprintProgress = activeSprints.map((sprint) => {
-      const links = sprint.issues;
-      const total = links.reduce((t, l) => t + (l.issue.storyPoints ?? 0), 0);
-      const done = links
-        .filter((l) => l.issue.status === IssueStatus.DONE)
-        .reduce((t, l) => t + (l.issue.storyPoints ?? 0), 0);
-      return {
-        sprintId: sprint.id.toString(),
-        name: sprint.name,
-        committedPoints: sprint.committedPoints ?? total,
-        totalPoints: total,
-        completedPoints: done,
-        remainingPoints: total - done,
-        issueCount: links.length,
-      };
-    });
-
-    const closedSprints = await this.prisma.sprint.findMany({
-      where: { projectId: { in: projectIds }, status: SprintStatus.CLOSED },
+    const completedSprints = await this.prisma.sprint.findMany({
+      where: { projectId: { in: ids }, status: SprintStatus.COMPLETED },
       orderBy: { startDate: 'asc' },
       include: {
-        issues: { where: { removedAt: null }, include: { issue: { select: { status: true, storyPoints: true } } } },
+        issues: {
+          where: { removedAt: null, issue: { deletedAt: null } },
+          select: { issue: { select: { status: true } } },
+        },
       },
     });
 
-    const sprintHistory = closedSprints.map((sprint) => {
-      const total = sprint.issues.reduce((t, l) => t + (l.issue.storyPoints ?? 0), 0);
-      const done = sprint.issues
-        .filter((l) => l.issue.status === IssueStatus.DONE)
-        .reduce((t, l) => t + (l.issue.storyPoints ?? 0), 0);
-      const committed = sprint.committedPoints ?? total;
-      return {
-        sprintId: sprint.id.toString(),
-        name: sprint.name,
-        startDate: sprint.startDate.toISOString().slice(0, 10),
-        endDate: sprint.endDate.toISOString().slice(0, 10),
-        committedPoints: committed,
-        completedPoints: sprint.completedPoints ?? done,
-        completionPercent: committed > 0 ? Math.round(((sprint.completedPoints ?? done) / committed) * 100) : 0,
-      };
-    });
-
-    const workload = await this.workload(projectIds, query);
+    const overviewRows = this.buildOverview(
+      issues.map((issue) => ({
+        status: issue.status,
+        assigneeId: issue.assigneeId,
+        assignee: issue.assignee,
+        createdAt: issue.createdAt,
+        updatedAt: issue.updatedAt,
+      })),
+      people.map((row) => ({ id: row.user.id.toString(), name: row.user.fullName })),
+      now,
+    );
 
     return {
       filters: {
@@ -315,123 +366,181 @@ export class ReportsService {
         member: query.member ?? null,
         type: query.type?.toUpperCase() ?? null,
       },
-      activeProjects: memberProjects
-        .filter((p) => !p.isArchived && projectIds.includes(p.id))
-        .map((p) => ({ key: p.key, name: p.name })),
-      issuesByProject: memberProjects
-        .filter((p) => projectIds.includes(p.id))
-        .map((p) => ({ key: p.key, name: p.name, count: byProject[p.id.toString()] ?? 0 })),
-      issuesByType: byType,
-      issuesByPriority: byPriority,
-      issuesByStatus: byStatus,
-      activeSprintProgress,
-      completedPoints,
-      remainingPoints,
-      bugsBySeverity,
-      bugsByStatus,
-      sprintHistory,
-      workload,
-      totals: { issues: totalIssues, bugs: bugCount, openIssues: openCount },
+      projects: selected.map((p) => ({ key: p.key, name: p.name, isArchived: p.isArchived })),
+      totals: {
+        issues: issues.length,
+        openIssues: issues.filter((i) => i.status !== 'DONE').length,
+        completedThisWeek: issues.filter(
+          (i) => i.status === 'DONE' && i.updatedAt.getTime() >= weekAgo,
+        ).length,
+        createdThisWeek: issues.filter((i) => i.createdAt.getTime() >= weekAgo).length,
+        unassigned: issues.filter((i) => i.assigneeId === null && i.status !== 'DONE').length,
+      },
+      byType: countBy(TYPE_ORDER, (issue) => issue.type),
+      byStatus: countBy(STATUS_ORDER, (issue) => issue.status),
+      byPriority: countBy(PRIORITY_ORDER, (issue) => issue.priority),
+      activeSprints: activeSprints.map((sprint) => {
+        const total = sprint.issues.length;
+        const done = sprint.issues.filter((row) => row.issue.status === 'DONE').length;
+        return {
+          id: sprint.id.toString(),
+          name: sprint.name,
+          issueCount: total,
+          doneCount: done,
+          percent: total ? Math.round((done / total) * 100) : 0,
+        };
+      }),
+      sprintHistory: completedSprints.map((sprint) => {
+        const total = sprint.issues.length;
+        const done = sprint.issues.filter((row) => row.issue.status === 'DONE').length;
+        return {
+          id: sprint.id.toString(),
+          name: sprint.name,
+          startDate: sprint.startDate.toISOString().slice(0, 10),
+          endDate: sprint.endDate.toISOString().slice(0, 10),
+          issueCount: total,
+          doneCount: done,
+          percent: total ? Math.round((done / total) * 100) : 0,
+        };
+      }),
+      overview: overviewRows,
     };
   }
 
-  async workload(projectIds: bigint[], query: DashboardQuery) {
-    const params: unknown[] = [projectIds];
-    const typeClause = query.type
-      ? `AND i.type::text = $${(params.push(query.type.toUpperCase()), params.length)}`
-      : '';
+  async teamReport(projectKey: string, actor: AuthenticatedUser) {
+    const project = await this.access.requireMember(projectKey, actor);
 
-    const [memberRows, statusRows, totalsRows] = await Promise.all([
-      this.prisma.$queryRawUnsafe<
-        { user_id: bigint; full_name: string; email: string; open_issues: bigint; open_points: bigint }[]
-      >(
-        `SELECT u.id AS user_id, u.full_name, u.email,
-                COUNT(i.id)::bigint AS open_issues,
-                COALESCE(SUM(i.story_points), 0)::bigint AS open_points
-         FROM project_members pm
-         JOIN users u ON u.id = pm.user_id
-         LEFT JOIN issues i
-           ON i.assignee_id = u.id
-          AND i.project_id = pm.project_id
-          AND i.status <> 'DONE'
-          ${typeClause}
-         WHERE pm.project_id = ANY($1::bigint[])
-         GROUP BY u.id, u.full_name, u.email`,
-        ...params,
-      ),
-      this.prisma.$queryRawUnsafe<{ assignee_id: bigint | null; status: string; n: bigint }[]>(
-        `SELECT i.assignee_id, i.status::text AS status, COUNT(*)::bigint AS n
-         FROM issues i
-         WHERE i.project_id = ANY($1::bigint[]) AND i.status <> 'DONE' ${typeClause}
-         GROUP BY i.assignee_id, i.status`,
-        ...params,
-      ),
-      this.prisma.$queryRawUnsafe<{ open_issues: bigint; open_points: bigint }[]>(
-        `SELECT COUNT(*)::bigint AS open_issues, COALESCE(SUM(i.story_points), 0)::bigint AS open_points
-         FROM issues i
-         WHERE i.project_id = ANY($1::bigint[]) AND i.assignee_id IS NULL AND i.status <> 'DONE' ${typeClause}`,
-        ...params,
-      ),
+    const [people, issues] = await Promise.all([
+      this.prisma.projectMember.findMany({
+        where: { projectId: project.id },
+        select: { user: { select: { id: true, fullName: true, email: true } } },
+        orderBy: { addedAt: 'asc' },
+      }),
+      this.prisma.issue.findMany({
+        where: { projectId: project.id, deletedAt: null },
+        select: {
+          status: true,
+          storyPoints: true,
+          assigneeId: true,
+          createdAt: true,
+          updatedAt: true,
+          assignee: { select: { fullName: true } },
+        },
+      }),
     ]);
 
-    const statusByUser = new Map<string, Record<string, number>>();
-    for (const row of statusRows) {
-      if (!row.assignee_id) continue;
-      const id = row.assignee_id.toString();
-      const bucket = statusByUser.get(id) ?? {};
-      bucket[row.status] = Number(row.n);
-      statusByUser.set(id, bucket);
-    }
-
-    const seen = new Set<string>();
-    const rows = [];
-    for (const row of memberRows) {
-      const id = row.user_id.toString();
-      if (seen.has(id)) continue;
-      seen.add(id);
-      rows.push({
-        user: { id, fullName: row.full_name, email: row.email },
-        openIssues: Number(row.open_issues),
-        openPoints: Number(row.open_points),
-        byStatus: statusByUser.get(id) ?? {},
-      });
-    }
-
-    rows.sort((a, b) => b.openPoints - a.openPoints || a.user.fullName.localeCompare(b.user.fullName));
-
     return {
-      members: rows,
-      unassigned: {
-        openIssues: Number(totalsRows[0]?.open_issues ?? 0),
-        openPoints: Number(totalsRows[0]?.open_points ?? 0),
+      rows: this.buildOverview(
+        issues.map((issue) => ({
+          status: issue.status,
+          assigneeId: issue.assigneeId,
+          assignee: issue.assignee,
+          createdAt: issue.createdAt,
+          updatedAt: issue.updatedAt,
+        })),
+        people.map((row) => ({ id: row.user.id.toString(), name: row.user.fullName })),
+        new Date(),
+      ),
+      totals: {
+        issues: issues.length,
+        open: issues.filter((i) => i.status !== 'DONE').length,
+        unestimated: issues.filter((i) => i.storyPoints === null).length,
       },
     };
+  }
+
+  private buildOverview(
+    issues: {
+      status: string;
+      assigneeId: bigint | null;
+      assignee: { fullName: string } | null;
+      createdAt: Date;
+      updatedAt: Date;
+    }[],
+    people: { id: string; name: string }[],
+    now: Date,
+  ) {
+    const since = now.getTime() - WEEK;
+    const rows = new Map<
+      string,
+      {
+        id: string;
+        name: string;
+        todo: number;
+        inProgress: number;
+        inReview: number;
+        done: number;
+        total: number;
+        open: number;
+        donePercent: number;
+        doneThisWeek: number;
+      }
+    >();
+
+    const row = (id: string, name: string) => {
+      let entry = rows.get(id);
+      if (!entry) {
+        entry = {
+          id,
+          name,
+          todo: 0,
+          inProgress: 0,
+          inReview: 0,
+          done: 0,
+          total: 0,
+          open: 0,
+          donePercent: 0,
+          doneThisWeek: 0,
+        };
+        rows.set(id, entry);
+      }
+      return entry;
+    };
+
+    for (const person of people) row(person.id, person.name);
+
+    for (const issue of issues) {
+      const entry = issue.assigneeId
+        ? row(issue.assigneeId.toString(), issue.assignee?.fullName ?? 'Someone')
+        : row('', 'Unassigned');
+
+      entry.total += 1;
+
+      if (issue.status === 'DONE') {
+        entry.done += 1;
+        if (issue.updatedAt.getTime() >= since) entry.doneThisWeek += 1;
+      } else {
+        entry.open += 1;
+        if (issue.status === 'IN_PROGRESS') entry.inProgress += 1;
+        else if (issue.status === 'IN_REVIEW') entry.inReview += 1;
+        else entry.todo += 1;
+      }
+    }
+
+    return [...rows.values()]
+      .map((entry) => ({
+        ...entry,
+        donePercent: entry.total ? Math.round((entry.done / entry.total) * 100) : 0,
+      }))
+      .sort((a, b) => b.open - a.open || a.name.localeCompare(b.name));
   }
 
   private emptyDashboard() {
     return {
       filters: { project: null, sprint: null, member: null, type: null },
-      activeProjects: [],
-      issuesByProject: [],
-      issuesByType: {},
-      issuesByPriority: {},
-      issuesByStatus: {},
-      activeSprintProgress: [],
-      completedPoints: 0,
-      remainingPoints: 0,
-      bugsBySeverity: {},
-      bugsByStatus: {},
+      projects: [],
+      totals: { issues: 0, openIssues: 0, completedThisWeek: 0, createdThisWeek: 0, unassigned: 0 },
+      byType: [],
+      byStatus: [],
+      byPriority: [],
+      activeSprints: [],
       sprintHistory: [],
-      workload: { members: [], unassigned: { openIssues: 0, openPoints: 0 } },
-      totals: { issues: 0, bugs: 0, openIssues: 0 },
+      overview: [],
     };
   }
 
-  private statusAt(
-    moves: { issueId: string; at: Date; to: string | null }[],
-    cutoff: Date,
-  ): string {
-    let status: string = IssueStatus.TO_DO;
+  private statusAt(moves: { at: Date; to: string | null }[], cutoff: Date): string {
+    let status: string = IssueStatus.TODO;
     let latest: Date | null = null;
 
     for (const move of moves) {
@@ -445,8 +554,77 @@ export class ReportsService {
     return status;
   }
 
-  private sumPoints(links: { issue: { storyPoints: number | null } }[]): number {
-    return links.reduce((total, link) => total + (link.issue.storyPoints ?? 0), 0);
+  private toSprintProgress(sprint: {
+    id: bigint;
+    name: string;
+    goal: string;
+    startDate: Date;
+    endDate: Date;
+    issues: { issue: { status: string } }[];
+  }) {
+    const total = sprint.issues.length;
+    const done = sprint.issues.filter((row) => row.issue.status === 'DONE').length;
+
+    return {
+      id: sprint.id.toString(),
+      name: sprint.name,
+      goal: sprint.goal,
+      startDate: sprint.startDate.toISOString().slice(0, 10),
+      endDate: sprint.endDate.toISOString().slice(0, 10),
+      totalPoints: total,
+      donePoints: done,
+      percent: total ? Math.round((done / total) * 100) : 0,
+      issueCount: total,
+    };
+  }
+
+  private toSummaryIssue(issue: {
+    key: string;
+    title: string;
+    status: string;
+    priority: string;
+    storyPoints: number | null;
+    reviewNote: string | null;
+    updatedAt: Date;
+    assignee: { fullName: string } | null;
+  }) {
+    return {
+      key: issue.key,
+      title: issue.title,
+      status: issue.status,
+      priority: issue.priority,
+      storyPoints: issue.storyPoints,
+      reviewNote: issue.reviewNote,
+      updatedAt: issue.updatedAt.toISOString(),
+      assigneeName: issue.assignee?.fullName ?? null,
+    };
+  }
+
+  private toWorkItem(issue: {
+    key: string;
+    title: string;
+    type: string;
+    status: string;
+    priority: string;
+    storyPoints: number | null;
+    dueDate: Date | null;
+    project: { key: string; name: string };
+    sprint: { id: bigint; name: string } | null;
+    epic: { number: number; name: string } | null;
+  }) {
+    return {
+      key: issue.key,
+      title: issue.title,
+      type: issue.type,
+      status: issue.status,
+      priority: issue.priority,
+      storyPoints: issue.storyPoints,
+      dueDate: issue.dueDate ? issue.dueDate.toISOString().slice(0, 10) : null,
+      projectKey: issue.project.key,
+      projectName: issue.project.name,
+      sprint: issue.sprint ? { id: issue.sprint.id.toString(), name: issue.sprint.name } : null,
+      epic: issue.epic ? { number: issue.epic.number, name: issue.epic.name } : null,
+    };
   }
 
   private parseId(raw: string): bigint {
@@ -454,29 +632,27 @@ export class ReportsService {
     return BigInt(raw);
   }
 
-  private async requireSprint(sprintId: string, actor: AuthenticatedUser, permission?: 'REPORT_VIEW') {
+  private async requireSprint(sprintId: string, actor: AuthenticatedUser) {
     const id = this.parseId(sprintId);
 
     const sprint = await this.prisma.sprint.findUnique({
       where: { id },
       include: {
         project: { select: { key: true } },
-        issues: { include: { issue: { select: { id: true, number: true, status: true, storyPoints: true } } } },
+        issues: {
+          where: {
+            OR: [{ removedAt: null }, { removalReason: 'SPRINT_COMPLETED' }],
+            issue: { deletedAt: null },
+          },
+          include: {
+            issue: { select: { id: true, status: true, storyPoints: true } },
+          },
+        },
       },
     });
     if (!sprint) throw problems.notFound('No sprint with that id.');
 
-    if (permission) {
-      await this.projects.requirePermission(
-        sprint.project.key,
-        actor,
-        permission,
-        'Your role does not allow reading reports.',
-      );
-    } else {
-      await this.projects.requireMembership(sprint.project.key, actor);
-    }
-
+    await this.access.requireMember(sprint.project.key, actor);
     return sprint;
   }
 }
@@ -484,4 +660,8 @@ export class ReportsService {
 function startOfDay(date: Date): Date {
   const value = new Date(date);
   return new Date(Date.UTC(value.getUTCFullYear(), value.getUTCMonth(), value.getUTCDate()));
+}
+
+function addDays(day: string, days: number): string {
+  return new Date(new Date(`${day}T00:00:00Z`).getTime() + days * DAY).toISOString().slice(0, 10);
 }

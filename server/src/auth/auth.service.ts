@@ -176,13 +176,47 @@ export class AuthService {
         email,
         fullName: dto.fullName.trim(),
         passwordHash,
-        role: 'TEAM_MEMBER',
+        role: 'MEMBER',
         mustResetPw: false,
       },
     });
 
     const tokens = await this.tokens.issue(user.id, user.email, user.role);
     return { ...tokens, user: toUserResponse(user) };
+  }
+
+  async saveAvatar(userId: bigint, file: { mimetype: string; buffer: Buffer } | undefined) {
+    if (!file) throw problems.validation('An image file is required.', { field: 'file' });
+    if (!/^image\/(png|jpeg|gif|webp)$/.test(file.mimetype)) {
+      throw problems.validation('The avatar must be a PNG, JPEG, GIF or WebP image.', {
+        field: 'file',
+      });
+    }
+    if (file.buffer.byteLength > 2 * 1024 * 1024) {
+      throw problems.validation('The avatar may not exceed 2 MB.', { field: 'file' });
+    }
+
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { avatar: file.buffer, avatarType: file.mimetype },
+    });
+    return { ok: true };
+  }
+
+  async readAvatar(userId: bigint) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { avatar: true, avatarType: true },
+    });
+    if (!user?.avatar || !user.avatarType) return null;
+    return { data: user.avatar, mimeType: user.avatarType };
+  }
+
+  async clearAvatar(userId: bigint) {
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { avatar: null, avatarType: null },
+    });
   }
 
   async updateUser(id: bigint, dto: UpdateUserDto, actingUserId: bigint) {

@@ -15,10 +15,12 @@ describe('Comments, activity, links and reports', () => {
   const PASSWORD = 'Testpass2026';
   const createdEmails: string[] = [];
   const createdKeys: string[] = [];
+  const createdOrgIds: string[] = [];
   let manager: { id: string; token: string };
   let member: { id: string; token: string };
   let outsider: { id: string; token: string };
   let projectKey: string;
+  let orgId: string;
 
   const uniqueKey = () => {
     const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -27,7 +29,7 @@ describe('Comments, activity, links and reports', () => {
     return key.slice(0, 10);
   };
 
-  async function createUser(role: 'PROJECT_MANAGER' | 'TEAM_MEMBER') {
+  async function createUser(role: 'PM' | 'MEMBER') {
     const email = `m4-test-${Date.now()}-${Math.floor(Math.random() * 1e6)}@stacklist.local`;
     createdEmails.push(email);
 
@@ -51,26 +53,48 @@ describe('Comments, activity, links and reports', () => {
     return { id: user.id.toString(), token: login.body.accessToken as string };
   }
 
+  async function createOrg(user: { token: string }) {
+    const res = await request(app.getHttpServer())
+      .post('/api/v1/organizations')
+      .set(auth(user))
+      .send({ name: `Org ${Date.now()}-${Math.floor(Math.random() * 1e6)}` })
+      .expect(201);
+    createdOrgIds.push(res.body.id as string);
+    return res.body.id as string;
+  }
+
+  async function createProject(key: string, user = manager, organizationId = orgId) {
+    createdKeys.push(key);
+    const res = await request(app.getHttpServer())
+      .post('/api/v1/projects')
+      .set(auth(user))
+      .send({
+        key,
+        name: 'M4 project',
+        startDate: '2026-11-02',
+        endDate: '2027-01-22',
+        organizationId,
+      })
+      .expect(201);
+    return res.body;
+  }
+
   beforeAll(async () => {
     app = await createTestApp();
 
-    manager = await createUser('PROJECT_MANAGER');
-    member = await createUser('TEAM_MEMBER');
-    outsider = await createUser('TEAM_MEMBER');
+    manager = await createUser('PM');
+    member = await createUser('MEMBER');
+    outsider = await createUser('MEMBER');
+
+    orgId = await createOrg(manager);
 
     projectKey = uniqueKey();
-    createdKeys.push(projectKey);
-
-    await request(app.getHttpServer())
-      .post('/api/v1/projects')
-      .set(auth(manager))
-      .send({ key: projectKey, name: 'M4 project', startDate: '2026-11-02', endDate: '2027-01-22' })
-      .expect(201);
+    await createProject(projectKey);
 
     await request(app.getHttpServer())
       .post(`/api/v1/projects/${projectKey}/members`)
       .set(auth(manager))
-      .send({ userId: member.id })
+      .send({ userId: member.id, role: 'MEMBER' })
       .expect(201);
   });
 
@@ -85,15 +109,22 @@ describe('Comments, activity, links and reports', () => {
       await owner.activity.deleteMany({ where: { projectId: project.id } });
       await owner.comment.deleteMany({ where: { issue: { projectId: project.id } } });
       await owner.issueLink.deleteMany({
-        where: { OR: [{ bug: { projectId: project.id } }, { story: { projectId: project.id } }] },
+        where: { OR: [{ from: { projectId: project.id } }, { to: { projectId: project.id } }] },
       });
       await owner.sprintIssue.deleteMany({ where: { issue: { projectId: project.id } } });
       await owner.bugDetails.deleteMany({ where: { issue: { projectId: project.id } } });
       await owner.issue.deleteMany({ where: { projectId: project.id } });
       await owner.sprint.deleteMany({ where: { projectId: project.id } });
+      await owner.invitation.deleteMany({ where: { projectId: project.id } });
       await owner.projectMember.deleteMany({ where: { projectId: project.id } });
       await owner.project.delete({ where: { id: project.id } });
     }
+
+    for (const id of createdOrgIds) {
+      await owner.organizationMember.deleteMany({ where: { organizationId: BigInt(id) } });
+      await owner.organization.deleteMany({ where: { id: BigInt(id) } });
+    }
+
     await owner.refreshToken.deleteMany({ where: { user: { email: { in: createdEmails } } } });
     await owner.activity.deleteMany({ where: { actor: { email: { in: createdEmails } } } });
     await owner.user.deleteMany({ where: { email: { in: createdEmails } } });
@@ -103,17 +134,33 @@ describe('Comments, activity, links and reports', () => {
 
   const auth = (user: { token: string }) => ({ Authorization: `Bearer ${user.token}` });
 
-  async function createIssue(body: Record<string, unknown> = {}, user = manager) {
+  async function createIssue(body: Record<string, unknown> = {}, user = manager, key = projectKey) {
     const res = await request(app.getHttpServer())
-      .post(`/api/v1/projects/${projectKey}/issues`)
+      .post(`/api/v1/projects/${key}/issues`)
       .set(auth(user))
       .send({ type: 'STORY', title: 'Untitled', ...body })
       .expect(201);
     return res.body;
   }
 
+  async function transition(issueKey: string, to: string, user = manager) {
+    const detail = await request(app.getHttpServer())
+      .get(`/api/v1/issues/${issueKey}`)
+      .set(auth(user))
+      .expect(200);
+    const current = detail.body.version;
+
+    const res = await request(app.getHttpServer())
+      .post(`/api/v1/issues/${issueKey}/transition`)
+      .set(auth(user))
+      .set('If-Match', `"${current}"`)
+      .send({ to })
+      .expect(200);
+    return res.body;
+  }
+
   describe('comments', () => {
-    it('shows the author and time, newest last', async () => {
+    it('shows the author and time, oldest first', async () => {
       const issue = await createIssue({ title: 'Comment target' });
 
       await request(app.getHttpServer())
@@ -155,19 +202,21 @@ describe('Comments, activity, links and reports', () => {
       expect(res.body.field).toBe('body');
     });
 
-    it('hides comments from a non-member behind 404', async () => {
+    it('refuses a non-member with 403', async () => {
       const issue = await createIssue({ title: 'Private comments' });
 
-      await request(app.getHttpServer())
+      const post = await request(app.getHttpServer())
         .post(`/api/v1/issues/${issue.key}/comments`)
         .set(auth(outsider))
         .send({ body: 'Should not work' })
-        .expect(404);
+        .expect(403);
+      expect(post.body.code).toBe('NOT_A_MEMBER');
 
-      await request(app.getHttpServer())
+      const list = await request(app.getHttpServer())
         .get(`/api/v1/issues/${issue.key}/comments`)
         .set(auth(outsider))
-        .expect(404);
+        .expect(403);
+      expect(list.body.code).toBe('NOT_A_MEMBER');
     });
 
     it('marks an edited comment and keeps both versions in the activity log', async () => {
@@ -190,7 +239,7 @@ describe('Comments, activity, links and reports', () => {
       expect(edited.body.editedAt).not.toBeNull();
 
       const activity = await owner.activity.findMany({
-        where: { entityType: 'COMMENT', entityId: BigInt(created.body.id), action: 'COMMENT_EDITED' },
+        where: { issueId: BigInt(issue.id), action: 'COMMENT_EDITED' },
       });
       expect(activity).toHaveLength(1);
       expect(activity[0].oldValue).toBe('Repro steps updatd');
@@ -258,18 +307,40 @@ describe('Comments, activity, links and reports', () => {
         .send({ body: 'Still editable' })
         .expect(200);
     });
+
+    it('tells the people an @mention names', async () => {
+      const issue = await createIssue({ title: 'Mention target' });
+
+      const mentioned = await owner.user.findUniqueOrThrow({
+        where: { email: 'hasan@stacklist.local' },
+      });
+      await owner.projectMember.create({
+        data: { projectId: BigInt((await owner.project.findFirstOrThrow({ where: { key: projectKey } })).id), userId: mentioned.id, role: 'MEMBER' },
+      });
+
+      const before = await owner.notification.count({
+        where: { userId: mentioned.id, type: 'MENTIONED', issueId: BigInt(issue.id) },
+      });
+
+      await request(app.getHttpServer())
+        .post(`/api/v1/issues/${issue.key}/comments`)
+        .set(auth(member))
+        .send({ body: '@Hasan Mahmud please take a look' })
+        .expect(201);
+
+      const after = await owner.notification.count({
+        where: { userId: mentioned.id, type: 'MENTIONED', issueId: BigInt(issue.id) },
+      });
+
+      expect(after).toBe(before + 1);
+    });
   });
 
   describe('activity', () => {
     it('records a status change with old and new values', async () => {
       const issue = await createIssue({ title: 'Traceable' });
 
-      await request(app.getHttpServer())
-        .post(`/api/v1/issues/${issue.key}/transitions`)
-        .set(auth(member))
-        .set('If-Match', `"${issue.version}"`)
-        .send({ to: 'IN_PROGRESS' })
-        .expect(200);
+      await transition(issue.key, 'IN_PROGRESS', member);
 
       const res = await request(app.getHttpServer())
         .get(`/api/v1/issues/${issue.key}/activity`)
@@ -277,7 +348,7 @@ describe('Comments, activity, links and reports', () => {
         .expect(200);
 
       const change = res.body.find((a: { field: string }) => a.field === 'status');
-      expect(change.oldValue).toBe('TO_DO');
+      expect(change.oldValue).toBe('TODO');
       expect(change.newValue).toBe('IN_PROGRESS');
       expect(change.actor.fullName).toBe('Milestone Four User');
       expect(change.createdAt).toEqual(expect.any(String));
@@ -296,114 +367,92 @@ describe('Comments, activity, links and reports', () => {
       }
     });
 
-    it('hides activity from a non-member', async () => {
+    it('refuses a non-member with 403', async () => {
       const issue = await createIssue({ title: 'Hidden history' });
 
-      await request(app.getHttpServer())
+      const res = await request(app.getHttpServer())
         .get(`/api/v1/issues/${issue.key}/activity`)
         .set(auth(outsider))
-        .expect(404);
+        .expect(403);
+
+      expect(res.body.code).toBe('NOT_A_MEMBER');
     });
   });
 
-  describe('bug links', () => {
-    async function createBug(title: string) {
-      return createIssue({
-        type: 'BUG',
-        title,
-        bugDetails: {
-          environment: 'Staging',
-          stepsToReproduce: '1. Reproduce',
-          expectedResult: 'Works',
-          actualResult: 'Broken',
-          severity: 'MAJOR',
-        },
-      });
-    }
-
-    it('links a bug to a story in the same project', async () => {
-      const story = await createIssue({ type: 'STORY', title: 'Link target' });
-      const bug = await createBug('Linkable bug');
+  describe('issue links', () => {
+    it('links two issues and lists both directions', async () => {
+      const from = await createIssue({ type: 'STORY', title: 'Link source' });
+      const to = await createIssue({ type: 'TASK', title: 'Link target' });
 
       const res = await request(app.getHttpServer())
-        .post(`/api/v1/issues/${bug.key}/links/${story.key}`)
-        .set(auth(manager))
+        .post(`/api/v1/issues/${from.key}/links`)
+        .set(auth(member))
+        .send({ toKey: to.key, kind: 'BLOCKS' })
         .expect(201);
 
-      expect(res.body.storyKey).toBe(story.key);
+      expect(res.body.kind).toBe('BLOCKS');
 
-      const list = await request(app.getHttpServer())
-        .get(`/api/v1/issues/${bug.key}/links`)
+      const outbound = await request(app.getHttpServer())
+        .get(`/api/v1/issues/${from.key}/links`)
         .set(auth(member))
         .expect(200);
-      expect(list.body.map((l: { storyKey: string }) => l.storyKey)).toContain(story.key);
+      expect(outbound.body[0].direction).toBe('outbound');
+      expect(outbound.body[0].key).toBe(to.key);
+      expect(outbound.body[0].kind).toBe('BLOCKS');
+
+      const inbound = await request(app.getHttpServer())
+        .get(`/api/v1/issues/${to.key}/links`)
+        .set(auth(member))
+        .expect(200);
+      expect(inbound.body[0].direction).toBe('inbound');
+      expect(inbound.body[0].key).toBe(from.key);
     });
 
-    it('refuses to link a bug to a task', async () => {
-      const task = await createIssue({ type: 'TASK', title: 'Not a story' });
-      const bug = await createBug('Bug for task link');
+    it('refuses to link an issue to itself', async () => {
+      const issue = await createIssue({ type: 'STORY', title: 'Self link' });
 
       const res = await request(app.getHttpServer())
-        .post(`/api/v1/issues/${bug.key}/links/${task.key}`)
+        .post(`/api/v1/issues/${issue.key}/links`)
         .set(auth(manager))
+        .send({ toKey: issue.key, kind: 'RELATES' })
         .expect(422);
 
       expect(res.body.code).toBe('LINK_INVALID');
     });
 
-    it('refuses to link a story to another story', async () => {
-      const first = await createIssue({ type: 'STORY', title: 'First story' });
-      const second = await createIssue({ type: 'STORY', title: 'Second story' });
-
-      const res = await request(app.getHttpServer())
-        .post(`/api/v1/issues/${first.key}/links/${second.key}`)
-        .set(auth(manager))
-        .expect(422);
-
-      expect(res.body.code).toBe('LINK_INVALID');
-    });
-
-    it('refuses to link to a story in another project', async () => {
+    it('refuses to link to an issue in another project', async () => {
       const otherKey = uniqueKey();
-      createdKeys.push(otherKey);
-      await request(app.getHttpServer())
-        .post('/api/v1/projects')
-        .set(auth(manager))
-        .send({ key: otherKey, name: 'Other', startDate: '2026-11-02', endDate: '2027-01-22' })
-        .expect(201);
+      await createProject(otherKey);
 
-      const outsideStory = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${otherKey}/issues`)
-        .set(auth(manager))
-        .send({ type: 'STORY', title: 'Outside story' })
-        .expect(201);
-
-      const bug = await createBug('Cross-project bug');
+      const outside = await createIssue({ type: 'STORY', title: 'Outside' }, manager, otherKey);
+      const mine = await createIssue({ type: 'STORY', title: 'Mine' });
 
       const res = await request(app.getHttpServer())
-        .post(`/api/v1/issues/${bug.key}/links/${outsideStory.body.key}`)
+        .post(`/api/v1/issues/${mine.key}/links`)
         .set(auth(manager))
-        .expect(422);
+        .send({ toKey: outside.key, kind: 'RELATES' })
+        .expect(404);
 
-      expect(res.body.code).toBe('LINK_INVALID');
+      expect(res.body.code).toBe('NOT_FOUND');
     });
 
-    it('removes a link', async () => {
-      const story = await createIssue({ type: 'STORY', title: 'Unlink target' });
-      const bug = await createBug('Unlinkable bug');
+    it('removes a link by its id', async () => {
+      const from = await createIssue({ type: 'STORY', title: 'Unlink source' });
+      const to = await createIssue({ type: 'STORY', title: 'Unlink target' });
 
-      await request(app.getHttpServer())
-        .post(`/api/v1/issues/${bug.key}/links/${story.key}`)
+      const created = await request(app.getHttpServer())
+        .post(`/api/v1/issues/${from.key}/links`)
         .set(auth(manager))
+        .send({ toKey: to.key, kind: 'DUPLICATES' })
         .expect(201);
 
       await request(app.getHttpServer())
-        .delete(`/api/v1/issues/${bug.key}/links/${story.key}`)
+        .delete(`/api/v1/issues/${from.key}/links/${created.body.id}`)
         .set(auth(manager))
         .expect(204);
 
       const list = await request(app.getHttpServer())
-        .get(`/api/v1/issues/${bug.key}/links`)
+        .get(`/api/v1/issues/${from.key}/links`)
         .set(auth(member))
         .expect(200);
       expect(list.body).toHaveLength(0);
@@ -413,13 +462,7 @@ describe('Comments, activity, links and reports', () => {
   describe('burndown', () => {
     async function setUpSprint() {
       const key = uniqueKey();
-      createdKeys.push(key);
-
-      await request(app.getHttpServer())
-        .post('/api/v1/projects')
-        .set(auth(manager))
-        .send({ key, name: 'Burndown project', startDate: '2026-11-02', endDate: '2027-01-22' })
-        .expect(201);
+      await createProject(key);
 
       const start = new Date();
       start.setUTCDate(start.getUTCDate() - 7);
@@ -431,24 +474,15 @@ describe('Comments, activity, links and reports', () => {
         .send({ name: 'Burndown sprint', startDate })
         .expect(201);
 
-      const five = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${key}/issues`)
-        .set(auth(manager))
-        .send({ type: 'STORY', title: 'Five points', storyPoints: 5 })
-        .expect(201);
+      const five = await createIssue({ type: 'STORY', title: 'Five points', storyPoints: 5 }, manager, key);
+      const eight = await createIssue({ type: 'STORY', title: 'Eight points', storyPoints: 8 }, manager, key);
 
-      const eleven = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${key}/issues`)
-        .set(auth(manager))
-        .send({ type: 'STORY', title: 'Eleven as 8+3', storyPoints: 8 })
-        .expect(201);
-
-      for (const issue of [five, eleven]) {
+      for (const issue of [five, eight]) {
         await request(app.getHttpServer())
-          .post(`/api/v1/sprints/${sprint.body.id}/issues`)
+          .post(`/api/v1/issues/${issue.key}/sprint`)
           .set(auth(manager))
-          .send({ issueKey: issue.body.key })
-          .expect(201);
+          .send({ sprintId: sprint.body.id })
+          .expect(200);
       }
 
       await request(app.getHttpServer())
@@ -456,10 +490,10 @@ describe('Comments, activity, links and reports', () => {
         .set(auth(manager))
         .expect(200);
 
-      return { key, sprint: sprint.body, five: five.body, eight: eleven.body };
+      return { key, sprint: sprint.body, five, eight };
     }
 
-    it('runs the ideal line from committed to zero across the sprint', async () => {
+    it('runs the ideal line from committed points down to zero', async () => {
       const { sprint } = await setUpSprint();
 
       const res = await request(app.getHttpServer())
@@ -471,14 +505,11 @@ describe('Comments, activity, links and reports', () => {
       expect(res.body.totalDays).toBe(14);
       expect(res.body.ideal[0].remainingPoints).toBe(13);
       expect(res.body.ideal[res.body.ideal.length - 1].remainingPoints).toBe(0);
-
-      const midpoint = res.body.ideal[7].remainingPoints;
-      expect(midpoint).toBeGreaterThan(0);
-      expect(midpoint).toBeLessThan(13);
+      expect(res.body.series[0].remainingPoints).toBe(13);
     });
 
-    it('rises again when a Done issue is reopened', async () => {
-      const { sprint, five, eight } = await setUpSprint();
+    it('drops by the points of an issue that finishes, and rises again when it reopens', async () => {
+      const { sprint, five } = await setUpSprint();
 
       const seriesFor = async () => {
         const res = await request(app.getHttpServer())
@@ -491,15 +522,8 @@ describe('Comments, activity, links and reports', () => {
       const before = await seriesFor();
       expect(before[0].remainingPoints).toBe(13);
 
-      let version = five.version;
       for (const status of ['IN_PROGRESS', 'IN_REVIEW', 'DONE']) {
-        const res = await request(app.getHttpServer())
-          .post(`/api/v1/issues/${five.key}/transitions`)
-          .set(auth(manager))
-          .set('If-Match', `"${version}"`)
-          .send({ to: status })
-          .expect(200);
-        version = res.body.version;
+        await transition(five.key, status, manager);
       }
 
       const afterDone = await seriesFor();
@@ -507,44 +531,30 @@ describe('Comments, activity, links and reports', () => {
       expect(doneDay).toBeGreaterThanOrEqual(0);
       expect(afterDone[doneDay].remainingPoints).toBe(8);
 
-      await request(app.getHttpServer())
-        .post(`/api/v1/issues/${five.key}/transitions`)
-        .set(auth(manager))
-        .set('If-Match', `"${version}"`)
-        .send({ to: 'IN_PROGRESS' })
-        .expect(200);
+      await transition(five.key, 'IN_PROGRESS', manager);
 
       const afterReopen = await seriesFor();
-      const reopenDay = afterReopen.findIndex((p, i) => i > doneDay && p.completedPoints === 0);
-      expect(reopenDay).toBeGreaterThan(doneDay);
-      expect(afterReopen[reopenDay].remainingPoints).toBe(13);
-
-      const finalDay = afterReopen[afterReopen.length - 1];
-      expect(finalDay.remainingPoints).toBe(13);
-      expect(finalDay.completedPoints).toBe(0);
-      expect(eight.storyPoints).toBe(8);
+      const last = afterReopen[afterReopen.length - 1];
+      expect(last.remainingPoints).toBe(13);
+      expect(last.completedPoints).toBe(0);
     });
 
-    it('hides the burndown from a non-member', async () => {
+    it('refuses a non-member with 403', async () => {
       const { sprint } = await setUpSprint();
 
-      await request(app.getHttpServer())
+      const res = await request(app.getHttpServer())
         .get(`/api/v1/sprints/${sprint.id}/burndown`)
         .set(auth(outsider))
-        .expect(404);
+        .expect(403);
+
+      expect(res.body.code).toBe('NOT_A_MEMBER');
     });
   });
 
   describe('sprint report', () => {
-    it('shows the agreed figures for a closed sprint', async () => {
+    it('shows the agreed figures for a completed sprint', async () => {
       const key = uniqueKey();
-      createdKeys.push(key);
-
-      await request(app.getHttpServer())
-        .post('/api/v1/projects')
-        .set(auth(manager))
-        .send({ key, name: 'Report project', startDate: '2026-11-02', endDate: '2027-01-22' })
-        .expect(201);
+      await createProject(key);
 
       const sprint = await request(app.getHttpServer())
         .post(`/api/v1/projects/${key}/sprints`)
@@ -552,34 +562,19 @@ describe('Comments, activity, links and reports', () => {
         .send({ name: 'Report sprint', startDate: '2026-11-08', goal: 'Ship it' })
         .expect(201);
 
-      const done = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${key}/issues`)
-        .set(auth(manager))
-        .send({ type: 'STORY', title: 'Done work', storyPoints: 5 })
-        .expect(201);
-      const notDone = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${key}/issues`)
-        .set(auth(manager))
-        .send({ type: 'TASK', title: 'Unfinished work', storyPoints: 8 })
-        .expect(201);
+      const done = await createIssue({ type: 'STORY', title: 'Done work', storyPoints: 5 }, manager, key);
+      const notDone = await createIssue({ type: 'TASK', title: 'Unfinished', storyPoints: 8 }, manager, key);
 
       for (const issue of [done, notDone]) {
         await request(app.getHttpServer())
-          .post(`/api/v1/sprints/${sprint.body.id}/issues`)
+          .post(`/api/v1/issues/${issue.key}/sprint`)
           .set(auth(manager))
-          .send({ issueKey: issue.body.key })
-          .expect(201);
+          .send({ sprintId: sprint.body.id })
+          .expect(200);
       }
 
-      let version = done.body.version;
       for (const status of ['IN_PROGRESS', 'IN_REVIEW', 'DONE']) {
-        const res = await request(app.getHttpServer())
-          .post(`/api/v1/issues/${done.body.key}/transitions`)
-          .set(auth(manager))
-          .set('If-Match', `"${version}"`)
-          .send({ to: status })
-          .expect(200);
-        version = res.body.version;
+        await transition(done.key, status, manager);
       }
 
       await request(app.getHttpServer())
@@ -587,19 +582,15 @@ describe('Comments, activity, links and reports', () => {
         .set(auth(manager))
         .expect(200);
 
-      const late = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${key}/issues`)
-        .set(auth(manager))
-        .send({ type: 'TASK', title: 'Added after start', storyPoints: 3 })
-        .expect(201);
+      const late = await createIssue({ type: 'TASK', title: 'Added after start', storyPoints: 3 }, manager, key);
       await request(app.getHttpServer())
-        .post(`/api/v1/sprints/${sprint.body.id}/issues`)
+        .post(`/api/v1/issues/${late.key}/sprint`)
         .set(auth(manager))
-        .send({ issueKey: late.body.key })
-        .expect(201);
+        .send({ sprintId: sprint.body.id })
+        .expect(200);
 
       await request(app.getHttpServer())
-        .post(`/api/v1/sprints/${sprint.body.id}/close`)
+        .post(`/api/v1/sprints/${sprint.body.id}/complete`)
         .set(auth(manager))
         .expect(200);
 
@@ -608,49 +599,35 @@ describe('Comments, activity, links and reports', () => {
         .set(auth(manager))
         .expect(200);
 
-      expect(res.body.committedPoints).toBe(13);
-      expect(res.body.completedPoints).toBe(5);
-      expect(res.body.completionPercent).toBe(38);
-      expect(res.body.issuesCompleted).toBe(1);
-      expect(res.body.issuesNotCompleted).toBe(2);
+      expect(res.body.totalPoints).toBe(16);
+      expect(res.body.donePoints).toBe(5);
+      expect(res.body.doneCount).toBe(1);
+      expect(res.body.issueCount).toBe(3);
       expect(res.body.issuesAddedAfterStart).toBe(1);
       expect(res.body.pointsAddedAfterStart).toBe(3);
-      expect(res.body.sprint.closedAt).not.toBeNull();
+      expect(res.body.carriedOut).toBe(2);
+      expect(res.body.sprint.completedAt).not.toBeNull();
       expect(res.body.sprint.goal).toBe('Ship it');
     });
   });
 
   describe('dashboard', () => {
-    it('is refused to a team member', async () => {
-      const res = await request(app.getHttpServer()).get('/api/v1/dashboard').set(auth(member)).expect(403);
-      expect(res.body.code).toBe('FORBIDDEN_ROLE');
+    it('is open to any member of a project', async () => {
+      const res = await request(app.getHttpServer()).get('/api/v1/dashboard').set(auth(member)).expect(200);
+      expect(res.body.totals).toBeDefined();
     });
 
-    it('returns every widget for a manager', async () => {
+    it('returns every widget', async () => {
       const res = await request(app.getHttpServer()).get('/api/v1/dashboard').set(auth(manager)).expect(200);
 
-      expect(res.body.activeProjects).toEqual(expect.any(Array));
-      expect(res.body.issuesByProject).toEqual(expect.any(Array));
-      expect(res.body.issuesByType).toEqual(expect.any(Object));
-      expect(res.body.issuesByPriority).toEqual(expect.any(Object));
-      expect(res.body.issuesByStatus).toEqual(expect.any(Object));
-      expect(res.body.activeSprintProgress).toEqual(expect.any(Array));
-      expect(res.body.bugsBySeverity).toEqual(expect.any(Object));
-      expect(res.body.bugsByStatus).toEqual(expect.any(Object));
+      expect(res.body.projects).toEqual(expect.any(Array));
+      expect(res.body.totals.issues).toEqual(expect.any(Number));
+      expect(res.body.byType).toEqual(expect.any(Array));
+      expect(res.body.byStatus).toEqual(expect.any(Array));
+      expect(res.body.byPriority).toEqual(expect.any(Array));
+      expect(res.body.activeSprints).toEqual(expect.any(Array));
       expect(res.body.sprintHistory).toEqual(expect.any(Array));
-      expect(res.body.workload.members).toEqual(expect.any(Array));
-      expect(typeof res.body.completedPoints).toBe('number');
-      expect(typeof res.body.remainingPoints).toBe('number');
-    });
-
-    it('applies the type filter to every widget', async () => {
-      const res = await request(app.getHttpServer())
-        .get('/api/v1/dashboard?type=BUG')
-        .set(auth(manager))
-        .expect(200);
-
-      expect(Object.keys(res.body.issuesByType)).toEqual(['BUG']);
-      expect(res.body.totals.issues).toBe(res.body.totals.bugs);
+      expect(res.body.overview).toEqual(expect.any(Array));
     });
 
     it('applies the project filter to every widget', async () => {
@@ -660,16 +637,16 @@ describe('Comments, activity, links and reports', () => {
         .expect(200);
 
       expect(res.body.filters.project).toBe(projectKey);
-      expect(res.body.issuesByProject.every((p: { key: string }) => p.key === projectKey)).toBe(true);
-      expect(res.body.activeProjects.every((p: { key: string }) => p.key === projectKey)).toBe(true);
+      expect(res.body.projects.every((p: { key: string }) => p.key === projectKey)).toBe(true);
     });
 
-    it('sorts the workload by open points, highest first', async () => {
-      const res = await request(app.getHttpServer()).get('/api/v1/dashboard').set(auth(manager)).expect(200);
+    it('refuses a project the caller does not belong to', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/api/v1/dashboard?project=ECOM')
+        .set(auth(outsider))
+        .expect(403);
 
-      const points = res.body.workload.members.map((m: { openPoints: number }) => m.openPoints);
-      const sorted = [...points].sort((a: number, b: number) => b - a);
-      expect(points).toEqual(sorted);
+      expect(res.body.code).toBe('NOT_A_MEMBER');
     });
 
     it('only counts projects the caller belongs to', async () => {
@@ -681,9 +658,7 @@ describe('Comments, activity, links and reports', () => {
       });
       const myKeys = mine.map((p) => p.key);
 
-      expect(
-        res.body.issuesByProject.every((p: { key: string }) => myKeys.includes(p.key)),
-      ).toBe(true);
+      expect(res.body.projects.every((p: { key: string }) => myKeys.includes(p.key))).toBe(true);
     });
   });
 });

@@ -53,12 +53,15 @@ async function main() {
     },
   });
 
+  const org = await owner.organization.create({ data: { name: 'Schema probe org' } });
+
   const project = await owner.project.create({
     data: {
       key: probeKey('PB'),
       name: 'Schema probe project',
       startDate: new Date('2026-11-01'),
       endDate: new Date('2026-12-31'),
+      organizationId: org.id,
       managerId: admin.id,
     },
   });
@@ -72,6 +75,7 @@ async function main() {
           name: 'x',
           startDate: new Date('2026-11-01'),
           endDate: new Date('2026-12-31'),
+          organizationId: org.id,
           managerId: admin.id,
         },
       }),
@@ -87,6 +91,7 @@ async function main() {
           name: 'x',
           startDate: new Date('2026-12-31'),
           endDate: new Date('2026-11-01'),
+          organizationId: org.id,
           managerId: admin.id,
         },
       }),
@@ -97,9 +102,10 @@ async function main() {
     data: {
       projectId: project.id,
       number: 1,
+      key: `${project.key}-1`,
       type: 'TASK',
       title: 'Probe issue',
-      backlogRank: 1000,
+      rank: 1000,
       reporterId: admin.id,
     },
   });
@@ -117,9 +123,10 @@ async function main() {
         data: {
           projectId: project.id,
           number: 2,
+          key: `${project.key}-2`,
           type: 'TASK',
           title: '   ',
-          backlogRank: 2000,
+          rank: 2000,
           reporterId: admin.id,
         },
       }),
@@ -133,9 +140,10 @@ async function main() {
         data: {
           projectId: project.id,
           number: 1,
+          key: `${project.key}-1`,
           type: 'TASK',
           title: 'Duplicate number',
-          backlogRank: 3000,
+          rank: 3000,
           reporterId: admin.id,
         },
       }),

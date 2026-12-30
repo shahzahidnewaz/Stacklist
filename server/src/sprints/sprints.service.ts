@@ -1,498 +1,517 @@
 import { Injectable } from '@nestjs/common';
-import { IssueStatus, Prisma, SprintStatus } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import { AccessService } from '../access/access.service';
+import { ActivityService } from '../activity/activity.service';
 import { problems } from '../common/problem-details.exception';
 import { PrismaService } from '../prisma/prisma.module';
-import { ProjectsService } from '../projects/projects.service';
+import { ISSUE_INCLUDE } from '../issues/issue-list.query';
 import type { AuthenticatedUser } from '../auth/jwt-auth.guard';
-import type { BoardQueryDto, CreateSprintDto } from './dto/sprint.dto';
 
-const DAY = 24 * 60 * 60 * 1000;
-const SPRINT_DAYS = 13;
-const RANK_GAP = 1000;
+const DAY = 86_400_000;
+const day = (value: Date) => value.toISOString().slice(0, 10);
+const addDays = (value: string, days: number) =>
+  new Date(new Date(`${value}T00:00:00Z`).getTime() + days * DAY).toISOString().slice(0, 10);
 
-const COLUMN_ORDER: IssueStatus[] = [
-  IssueStatus.TO_DO,
-  IssueStatus.IN_PROGRESS,
-  IssueStatus.IN_REVIEW,
-  IssueStatus.DONE,
-];
-
-const COLUMN_LABELS: Record<string, string> = {
-  TO_DO: 'To Do',
-  IN_PROGRESS: 'In Progress',
-  IN_REVIEW: 'In Review',
-  DONE: 'Done',
+const SCOPE = {
+  OR: [{ removedAt: null }, { removalReason: 'SPRINT_COMPLETED' as const }],
+  issue: { deletedAt: null },
 };
+
+type ScopeRow = {
+  removedAt: Date | null;
+  issue: { status: string; storyPoints: number | null };
+};
+
+export function nextSprintDates(oldEnd: string, today: string): { startDate: string; endDate: string } {
+  const dayOfWeek = new Date(`${today}T00:00:00Z`).getUTCDay();
+  const sunday = addDays(today, -dayOfWeek);
+  const startDate = sunday > oldEnd ? sunday : addDays(oldEnd, 1);
+  return { startDate, endDate: addDays(startDate, 6 - new Date(`${startDate}T00:00:00Z`).getUTCDay()) };
+}
 
 @Injectable()
 export class SprintsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly projects: ProjectsService,
+    private readonly access: AccessService,
   ) {}
 
+  async list(projectKey: string, actor: AuthenticatedUser) {
+    const project = await this.access.requireMember(projectKey, actor);
 
+    const sprints = await this.prisma.sprint.findMany({
+      where: { projectId: project.id },
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+      include: {
+        epic: { select: { number: true, name: true } },
+        issues: {
+          where: SCOPE,
+          include: { issue: { select: { status: true, storyPoints: true } } },
+        },
+      },
+    });
 
-  async list(projectKey: string, actor: AuthenticatedUser, status?: SprintStatus, page = 1, size = 50) {
-    const project = await this.projects.requireMembership(projectKey, actor);
-
-    const where: Prisma.SprintWhereInput = {
-      projectId: project.id,
-      ...(status ? { status } : {}),
-    };
-
-    const [rows, total] = await this.prisma.$transaction([
-      this.prisma.sprint.findMany({
-        where,
-        orderBy: [{ startDate: 'desc' }, { id: 'desc' }],
-        skip: (page - 1) * size,
-        take: size,
-        include: this.includeIssues(),
-      }),
-      this.prisma.sprint.count({ where }),
-    ]);
-
-    return {
-      items: rows.map((row) => this.toResponse(row, project.key)),
-      page,
-      size,
-      total,
-      totalPages: Math.max(1, Math.ceil(total / size)),
-    };
+    return sprints.map((sprint) => ({
+      ...this.toResponse(sprint),
+      ...this.totals(sprint.status, sprint.issues),
+      epic: sprint.epic ? { number: sprint.epic.number, name: sprint.epic.name } : null,
+    }));
   }
 
   async detail(sprintId: string, actor: AuthenticatedUser) {
     const sprint = await this.requireSprint(sprintId, actor);
-    return this.toResponse(sprint, sprint.project.key);
-  }
 
-  async create(projectKey: string, actor: AuthenticatedUser, dto: CreateSprintDto) {
-    const project = await this.projects.requirePermission(
-      projectKey,
-      actor,
-      'SPRINT_MANAGE',
-      'Only a project manager or an administrator may do this.',
-    );
+    const rows = await this.prisma.sprintIssue.findMany({
+      where: { sprintId: sprint.id, ...SCOPE },
+      include: { issue: { include: ISSUE_INCLUDE } },
+      orderBy: { addedAt: 'asc' },
+    });
 
-    if (project.isArchived) throw problems.projectArchived();
-
-    const startDate = new Date(dto.startDate);
-    const endDate = new Date(startDate.getTime() + SPRINT_DAYS * DAY);
-
-    const sprint = await this.prisma.sprint.create({
-      data: {
-        projectId: project.id,
-        name: dto.name.trim(),
-        goal: dto.goal?.trim() ?? '',
-        startDate,
-        endDate,
+    const issues = rows.map((row) => ({
+      membership: {
+        addedAt: row.addedAt.toISOString(),
+        addedAfterStart: row.addedAfterStart,
+        removedAt: row.removedAt ? row.removedAt.toISOString() : null,
+        removalReason: row.removalReason,
+        pointsAtStart: row.pointsAtStart,
       },
-      include: this.includeIssues(),
-    });
-
-    return this.toResponse(sprint, project.key);
-  }
-
-
-
-  async addIssue(sprintId: string, issueKey: string, actor: AuthenticatedUser) {
-    const sprint = await this.requireSprint(sprintId, actor);
-    await this.projects.requirePermission(
-      sprint.project.key,
-      actor,
-      'SPRINT_MANAGE',
-      'Only a project manager or an administrator may do this.',
-    );
-
-    if (sprint.status === SprintStatus.CLOSED) throw problems.sprintClosed();
-
-    const issue = await this.prisma.issue.findUnique({
-      where: { projectId_number: { projectId: sprint.projectId, number: this.parseNumber(issueKey, sprint.project.key) } },
-    });
-    if (!issue) throw problems.notFound(`No issue with the key ${issueKey}.`);
-
-    const alreadyHere = await this.prisma.sprintIssue.findUnique({
-      where: { sprintId_issueId: { sprintId: sprint.id, issueId: issue.id } },
-    });
-
-    if (alreadyHere && alreadyHere.isOpen && alreadyHere.removedAt === null) {
-      return this.toResponse(sprint, sprint.project.key);
-    }
-
-    const openElsewhere = await this.prisma.sprintIssue.findFirst({
-      where: { issueId: issue.id, isOpen: true, removedAt: null, sprintId: { not: sprint.id } },
-    });
-    if (openElsewhere) throw problems.issueAlreadyInSprint();
-
-    const addedAfterStart = sprint.status === SprintStatus.ACTIVE;
-
-    await this.prisma.$transaction([
-      this.prisma.sprintIssue.upsert({
-        where: { sprintId_issueId: { sprintId: sprint.id, issueId: issue.id } },
-        create: {
-          sprintId: sprint.id,
-          issueId: issue.id,
-          isOpen: true,
-          addedAfterStart,
-        },
-        update: {
-          isOpen: true,
-          removedAt: null,
-          addedAfterStart,
-          addedAt: new Date(),
-        },
-      }),
-      this.prisma.activity.create({
-        data: {
-          projectId: sprint.projectId,
-          entityType: 'SPRINT',
-          entityId: sprint.id,
-          actorId: actor.id,
-          action: addedAfterStart ? 'SCOPE_ADDED' : 'SPRINT_PLANNED',
-          field: 'sprint',
-          newValue: issueKey,
-        },
-      }),
-    ]);
-
-    const updated = await this.requireSprint(sprintId, actor);
-    return this.toResponse(updated, updated.project.key);
-  }
-
-  async removeIssue(sprintId: string, issueKey: string, actor: AuthenticatedUser) {
-    const sprint = await this.requireSprint(sprintId, actor);
-    await this.projects.requirePermission(
-      sprint.project.key,
-      actor,
-      'SPRINT_MANAGE',
-      'Only a project manager or an administrator may do this.',
-    );
-
-    if (sprint.status === SprintStatus.CLOSED) throw problems.sprintClosed();
-
-    const issue = await this.prisma.issue.findUnique({
-      where: { projectId_number: { projectId: sprint.projectId, number: this.parseNumber(issueKey, sprint.project.key) } },
-    });
-    if (!issue) throw problems.notFound(`No issue with the key ${issueKey}.`);
-
-    const link = await this.prisma.sprintIssue.findUnique({
-      where: { sprintId_issueId: { sprintId: sprint.id, issueId: issue.id } },
-    });
-    if (!link || !link.isOpen) throw problems.notFound('That issue is not in this sprint.');
-
-    await this.prisma.$transaction([
-      this.prisma.sprintIssue.update({
-        where: { sprintId_issueId: { sprintId: sprint.id, issueId: issue.id } },
-        data: { isOpen: false, removedAt: new Date() },
-      }),
-      this.prisma.activity.create({
-        data: {
-          projectId: sprint.projectId,
-          entityType: 'SPRINT',
-          entityId: sprint.id,
-          actorId: actor.id,
-          action: 'SCOPE_REMOVED',
-          field: 'sprint',
-          oldValue: issueKey,
-        },
-      }),
-    ]);
-
-    const updated = await this.requireSprint(sprintId, actor);
-    return this.toResponse(updated, updated.project.key);
-  }
-
-
-
-
-  async start(sprintId: string, actor: AuthenticatedUser) {
-    const sprint = await this.requireSprint(sprintId, actor);
-    await this.projects.requirePermission(
-      sprint.project.key,
-      actor,
-      'SPRINT_MANAGE',
-      'Only a project manager or an administrator may do this.',
-    );
-
-    if (sprint.status === SprintStatus.ACTIVE) return this.toResponse(sprint, sprint.project.key);
-    if (sprint.status === SprintStatus.CLOSED) throw problems.sprintClosed();
-
-    const openIssues = sprint.issues.filter((link) => link.removedAt === null);
-    if (openIssues.length === 0) throw problems.sprintEmpty();
-
-    const committedPoints = openIssues.reduce(
-      (total, link) => total + (link.issue.storyPoints ?? 0),
-      0,
-    );
-
-    try {
-      await this.prisma.$transaction(async (tx) => {
-        const claimed = await tx.sprint.updateMany({
-          where: { id: sprint.id, status: SprintStatus.PLANNED },
-          data: {
-            status: SprintStatus.ACTIVE,
-            committedPoints,
-            startedAt: new Date(),
-          },
-        });
-
-        if (claimed.count === 0) {
-
-          throw problems.activeSprintExists();
-        }
-
-        await tx.activity.create({
-          data: {
-            projectId: sprint.projectId,
-            entityType: 'SPRINT',
-            entityId: sprint.id,
-            actorId: actor.id,
-            action: 'SPRINT_STARTED',
-            newValue: String(committedPoints),
-          },
-        });
-      });
-    } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        throw problems.activeSprintExists();
-      }
-      throw error;
-    }
-
-    const started = await this.requireSprint(sprintId, actor);
-    return this.toResponse(started, started.project.key);
-  }
-
-
-  async close(sprintId: string, actor: AuthenticatedUser) {
-    const sprint = await this.requireSprint(sprintId, actor);
-    await this.projects.requirePermission(
-      sprint.project.key,
-      actor,
-      'SPRINT_MANAGE',
-      'Only a project manager or an administrator may do this.',
-    );
-
-    if (sprint.status === SprintStatus.CLOSED) throw problems.sprintClosed();
-    if (sprint.status !== SprintStatus.ACTIVE) {
-      throw problems.sprintNotActive('Only an active sprint can be closed.');
-    }
-
-    const openIssues = sprint.issues.filter((link) => link.removedAt === null);
-    const completedPoints = openIssues
-      .filter((link) => link.issue.status === IssueStatus.DONE)
-      .reduce((total, link) => total + (link.issue.storyPoints ?? 0), 0);
-
-    const unfinished = openIssues.filter((link) => link.issue.status !== IssueStatus.DONE);
-    const now = new Date();
-
-    await this.prisma.$transaction(async (tx) => {
-      const top = await tx.issue.findFirst({
-        where: {
-          projectId: sprint.projectId,
-          sprintLinks: { none: { removedAt: null } },
-        },
-        orderBy: { backlogRank: 'asc' },
-      });
-
-      await tx.sprint.update({
-        where: { id: sprint.id },
-        data: { status: SprintStatus.CLOSED, completedPoints, closedAt: now },
-      });
-
-      for (const link of openIssues) {
-        await tx.sprintIssue.update({
-          where: { sprintId_issueId: { sprintId: sprint.id, issueId: link.issueId } },
-          data: { isOpen: false, removedAt: link.issue.status === IssueStatus.DONE ? null : now },
-        });
-      }
-
-
-
-
-      const ordered = [...unfinished].sort((a, b) =>
-        a.issue.backlogRank.toNumber() - b.issue.backlogRank.toNumber(),
-      );
-
-      const lowestInBacklog = await tx.issue.findFirst({
-        where: { projectId: sprint.projectId, sprintLinks: { none: { removedAt: null } } },
-        orderBy: { backlogRank: 'asc' },
-      });
-      const ceiling = top ? top.backlogRank.toNumber() : lowestInBacklog ? lowestInBacklog.backlogRank.toNumber() : 0;
-      const step = RANK_GAP / (ordered.length + 1);
-
-      for (let i = 0; i < ordered.length; i += 1) {
-        await tx.issue.update({
-          where: { id: ordered[i].issueId },
-          data: { backlogRank: new Prisma.Decimal(ceiling - (ordered.length - i) * step) },
-        });
-      }
-
-      await tx.activity.create({
-        data: {
-          projectId: sprint.projectId,
-          entityType: 'SPRINT',
-          entityId: sprint.id,
-          actorId: actor.id,
-          action: 'SPRINT_CLOSED',
-          newValue: String(completedPoints),
-        },
-      });
-    });
-
-    const closed = await this.requireSprint(sprintId, actor);
-    return this.toResponse(closed, closed.project.key);
-  }
-
-
-
-  async board(projectKey: string, actor: AuthenticatedUser, query: BoardQueryDto) {
-    const project = await this.projects.requireMembership(projectKey, actor);
-
-    const sprint = await this.prisma.sprint.findFirst({
-      where: { projectId: project.id, status: SprintStatus.ACTIVE },
-      include: this.includeIssues(),
-    });
-
-    if (!sprint) return { sprint: null, columns: [] };
-
-    const assigneeFilter =
-      query.assignee === 'me' ? actor.id : query.assignee ? this.parseId(query.assignee) : null;
-
-    const cards = sprint.issues
-      .filter((link) => link.removedAt === null)
-      .map((link) => link.issue)
-      .filter((issue) => {
-        if (query.unassigned) return issue.assigneeId === null;
-        if (assigneeFilter !== null && issue.assigneeId !== assigneeFilter) return false;
-        if (query.type?.length && !query.type.includes(issue.type)) return false;
-        return true;
-      })
-      .sort((a, b) => a.backlogRank.toNumber() - b.backlogRank.toNumber());
-
-    const columns = COLUMN_ORDER.map((status) => ({
-      status,
-      label: COLUMN_LABELS[status],
-      cards: cards
-        .filter((issue) => issue.status === status)
-        .map((issue) => ({
-          id: issue.id.toString(),
-          key: `${project.key}-${issue.number}`,
-          status: issue.status,
-          title: issue.title,
-          type: issue.type,
-          priority: issue.priority,
-          storyPoints: issue.storyPoints,
-          assignee: issue.assignee
-            ? { id: issue.assignee.id.toString(), fullName: issue.assignee.fullName }
-            : null,
-          version: issue.version,
-        })),
+      issue: this.toIssueResponse(row.issue),
     }));
 
-    return { sprint: this.toResponse(sprint, project.key), columns };
-  }
-
-
-
-  private async requireSprint(sprintId: string, actor: AuthenticatedUser) {
-    const id = this.parseId(sprintId);
-
-    const sprint = await this.prisma.sprint.findUnique({
-      where: { id },
-      include: { ...this.includeIssues(), project: { select: { key: true } } },
-    });
-
-    if (!sprint) throw problems.notFound('No sprint with that id.');
-
-
-
-    await this.projects.requireMembership(sprint.project.key, actor);
-    return sprint;
-  }
-
-  private includeIssues() {
     return {
-      issues: {
-        include: {
-          issue: {
-            include: {
-              assignee: { select: { id: true, fullName: true } },
-            },
-          },
-        },
-        orderBy: { addedAt: 'asc' as const },
-      },
+      ...this.toResponse(sprint),
+      ...this.totals(sprint.status, rows),
+      issues,
     };
   }
 
-  private parseId(raw: string): bigint {
-    if (!/^\d+$/.test(raw)) throw problems.notFound('No sprint with that id.');
-    return BigInt(raw);
-  }
-
-  private parseNumber(issueKey: string, projectKey: string): number {
-    const match = new RegExp(`^${projectKey}-(\\d+)$`, 'i').exec(issueKey.trim());
-    if (!match) throw problems.notFound(`No issue with the key ${issueKey}.`);
-    return Number(match[1]);
-  }
-
-  private toResponse(
-    sprint: {
-      id: bigint;
-      projectId: bigint;
-      name: string;
-      goal: string;
-      startDate: Date;
-      endDate: Date;
-      status: SprintStatus;
-      committedPoints: number | null;
-      completedPoints: number | null;
-      startedAt: Date | null;
-      closedAt: Date | null;
-      issues: {
-        issueId: bigint;
-        isOpen: boolean;
-        removedAt: Date | null;
-        addedAfterStart: boolean;
-        issue: {
-          number: number;
-          title: string;
-          status: string;
-          storyPoints: number | null;
-          backlogRank: Prisma.Decimal;
-          assigneeId: bigint | null;
-        };
-      }[];
-    },
+  async create(
     projectKey: string,
+    actor: AuthenticatedUser,
+    input: { name: string; startDate?: string; endDate?: string; goal?: string; epicNumber?: number },
   ) {
-    const members = sprint.issues.filter((link) => link.removedAt === null);
+    const project = await this.access.requirePm(projectKey, actor);
+    if (project.isArchived) throw problems.projectArchived();
+
+    const name = input.name?.trim() ?? '';
+    if (!name) throw problems.unprocessable('A sprint name is required.', { field: 'name' });
+    if (name.length > 80) {
+      throw problems.unprocessable('The name may be at most 80 characters.', { field: 'name' });
+    }
+
+    const startDate = input.startDate ? new Date(input.startDate) : new Date(day(new Date()));
+    const endDate = input.endDate
+      ? new Date(input.endDate)
+      : new Date(startDate.getTime() + 13 * DAY);
+
+    if (endDate.getTime() < startDate.getTime()) {
+      throw problems.unprocessable('The end date must not be before the start date.', {
+        field: 'endDate',
+      });
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      let epicId: bigint | null = null;
+      if (input.epicNumber !== undefined) {
+        const epic = await tx.epic.findUnique({
+          where: { projectId_number: { projectId: project.id, number: input.epicNumber } },
+          select: { id: true },
+        });
+        if (!epic) throw problems.notFound(`No epic number ${input.epicNumber} in this project.`);
+        epicId = epic.id;
+      }
+
+      const created = await tx.sprint.create({
+        data: {
+          projectId: project.id,
+          name,
+          goal: input.goal?.trim() ?? '',
+          startDate,
+          endDate,
+          epicId,
+        },
+      });
+
+      if (epicId) {
+        const waiting = await tx.issue.findMany({
+          where: {
+            projectId: project.id,
+            epicId,
+            deletedAt: null,
+            sprintId: null,
+            status: { not: 'DONE' },
+          },
+          select: { id: true },
+        });
+
+        if (waiting.length > 0) {
+          const ids = waiting.map((row) => row.id);
+          await tx.sprintIssue.createMany({
+            data: ids.map((issueId) => ({ sprintId: created.id, issueId })),
+            skipDuplicates: true,
+          });
+          await tx.issue.updateMany({
+            where: { id: { in: ids } },
+            data: { sprintId: created.id, version: { increment: 1 } },
+          });
+        }
+      }
+
+      return this.toResponse(created);
+    });
+  }
+
+  async updateNotes(
+    sprintId: string,
+    actor: AuthenticatedUser,
+    input: {
+      name?: string;
+      startDate?: string;
+      endDate?: string;
+      goal?: string;
+      retroWell?: string;
+      retroImprove?: string;
+    },
+  ) {
+    const sprint = await this.requireSprint(sprintId, actor);
+    await this.access.requirePm(sprint.project.key, actor);
+
+    const edited = input.name !== undefined || input.startDate !== undefined || input.endDate !== undefined;
+
+    if (edited && sprint.status === 'COMPLETED') {
+      throw problems.sprintCompleted('A finished sprint can only get notes; its name and dates are fixed.');
+    }
+
+    const start = input.startDate ?? day(sprint.startDate);
+    const end = input.endDate ?? day(sprint.endDate);
+    if (end < start) {
+      throw problems.unprocessable('The end date must not be before the start date.', {
+        field: 'endDate',
+      });
+    }
+
+    const data: Prisma.SprintUncheckedUpdateInput = {};
+    if (input.name !== undefined) {
+      const name = input.name.trim();
+      if (!name) throw problems.unprocessable('A sprint name is required.', { field: 'name' });
+      if (name.length > 80) {
+        throw problems.unprocessable('The name may be at most 80 characters.', { field: 'name' });
+      }
+      data.name = name;
+    }
+    if (input.startDate !== undefined) data.startDate = new Date(input.startDate);
+    if (input.endDate !== undefined) data.endDate = new Date(input.endDate);
+    if (input.goal !== undefined) data.goal = input.goal.trim();
+    if (input.retroWell !== undefined) data.retroWell = input.retroWell.trim();
+    if (input.retroImprove !== undefined) data.retroImprove = input.retroImprove.trim();
+
+    const updated = await this.prisma.sprint.update({ where: { id: sprint.id }, data });
+    return this.toResponse(updated);
+  }
+
+  async start(sprintId: string, actor: AuthenticatedUser) {
+    const sprint = await this.requireSprint(sprintId, actor);
+    await this.access.requirePm(sprint.project.key, actor);
+
+    await this.prisma.$transaction(async (tx) => {
+      await this.doStart(tx, sprint.id, sprint.projectId, false);
+      await tx.activity.create({
+        data: ActivityService.entry({
+          projectId: sprint.projectId,
+          entityType: 'SPRINT',
+          entityId: sprint.id,
+          actorId: actor.id,
+          action: 'SPRINT_STARTED',
+        }),
+      });
+    });
+
+    const reloaded = await this.prisma.sprint.findUniqueOrThrow({ where: { id: sprint.id } });
+    return this.toResponse(reloaded);
+  }
+
+  async complete(sprintId: string, actor: AuthenticatedUser, autoStart = false) {
+    const sprint = await this.requireSprint(sprintId, actor);
+    await this.access.requirePm(sprint.project.key, actor);
+
+    return this.prisma.$transaction((tx) =>
+      this.doComplete(tx, sprint.id, sprint.projectId, actor.id, autoStart),
+    );
+  }
+
+  async rolloverIfDue(projectKey: string, actor: AuthenticatedUser) {
+    const project = await this.access.requireMember(projectKey, actor);
+    const today = day(new Date());
+
+    const ended = await this.prisma.sprint.findFirst({
+      where: { projectId: project.id, status: 'ACTIVE', endDate: { lt: new Date(today) } },
+      select: { id: true },
+    });
+
+    if (ended) {
+      await this.prisma.$transaction((tx) =>
+        this.doComplete(tx, ended.id, project.id, actor.id, true),
+      );
+      return { rolled: true };
+    }
+
+    const running = await this.prisma.sprint.findFirst({
+      where: { projectId: project.id, status: 'ACTIVE' },
+      select: { id: true },
+    });
+    if (running) return { rolled: false };
+
+    const planned = await this.prisma.sprint.findFirst({
+      where: { projectId: project.id, status: 'PLANNED', startDate: { lte: new Date(today) } },
+      orderBy: [{ startDate: 'asc' }, { createdAt: 'asc' }],
+      select: { id: true },
+    });
+
+    if (planned) {
+      await this.prisma.$transaction((tx) => this.doStart(tx, planned.id, project.id, true));
+      return { rolled: true };
+    }
+
+    return { rolled: false };
+  }
+
+  private async doStart(
+    tx: Prisma.TransactionClient,
+    sprintId: bigint,
+    projectId: bigint,
+    allowEmpty: boolean,
+  ): Promise<void> {
+    const sprint = await tx.sprint.findUniqueOrThrow({ where: { id: sprintId } });
+
+    if (sprint.status === 'COMPLETED') throw problems.sprintCompleted();
+    if (sprint.status === 'ACTIVE') return;
+
+    const other = await tx.sprint.findFirst({
+      where: { projectId, status: 'ACTIVE' },
+      select: { id: true },
+    });
+    if (other) throw problems.activeSprintExists();
+
+    const rows = await tx.sprintIssue.findMany({
+      where: { sprintId, removedAt: null, issue: { deletedAt: null } },
+      include: { issue: { select: { storyPoints: true } } },
+    });
+
+    if (rows.length === 0 && !allowEmpty) throw problems.sprintEmpty();
+
+    for (const row of rows) {
+      await tx.sprintIssue.update({
+        where: { sprintId_issueId: { sprintId, issueId: row.issueId } },
+        data: { pointsAtStart: row.issue.storyPoints ?? 0 },
+      });
+    }
+
+    await tx.sprint.update({
+      where: { id: sprintId },
+      data: { status: 'ACTIVE', startedAt: new Date() },
+    });
+  }
+
+  private async doComplete(
+    tx: Prisma.TransactionClient,
+    sprintId: bigint,
+    projectId: bigint,
+    actorId: bigint,
+    autoStart: boolean,
+  ) {
+    const sprint = await tx.sprint.findUniqueOrThrow({ where: { id: sprintId } });
+    if (sprint.status !== 'ACTIVE') throw problems.sprintNotActive();
+
+    const today = day(new Date());
+
+    const open = await tx.sprintIssue.findMany({
+      where: {
+        sprintId,
+        removedAt: null,
+        issue: { OR: [{ status: { not: 'DONE' } }, { deletedAt: { not: null } }] },
+      },
+      select: { issueId: true, issue: { select: { deletedAt: true } } },
+    });
+
+    const ids = open.map((row) => row.issueId);
+    const carry = open.filter((row) => row.issue.deletedAt === null).map((row) => row.issueId);
+
+    await tx.sprintIssue.updateMany({
+      where: { sprintId, issueId: { in: ids } },
+      data: { removedAt: new Date(), removalReason: 'SPRINT_COMPLETED' },
+    });
+
+    const completed = await tx.sprint.update({
+      where: { id: sprintId },
+      data: { status: 'COMPLETED', completedAt: new Date() },
+    });
+
+    let next = await tx.sprint.findFirst({
+      where: { projectId, status: 'PLANNED' },
+      orderBy: [{ startDate: 'asc' }, { createdAt: 'asc' }],
+    });
+
+    if (!next) {
+      const dates = nextSprintDates(day(sprint.endDate), today);
+      const count = await tx.sprint.count({ where: { projectId } });
+      next = await tx.sprint.create({
+        data: {
+          projectId,
+          name: `Sprint ${count + 1}`,
+          startDate: new Date(dates.startDate),
+          endDate: new Date(dates.endDate),
+        },
+      });
+    }
+
+    if (carry.length > 0) {
+      await tx.sprintIssue.createMany({
+        data: carry.map((issueId) => ({ sprintId: next!.id, issueId })),
+        skipDuplicates: true,
+      });
+      await tx.sprintIssue.updateMany({
+        where: { sprintId: next.id, issueId: { in: carry } },
+        data: { removedAt: null, removalReason: null },
+      });
+      await tx.issue.updateMany({
+        where: { id: { in: carry }, sprintId },
+        data: { sprintId: next.id, version: { increment: 1 } },
+      });
+    }
+
+    await tx.issue.updateMany({
+      where: { id: { in: ids }, sprintId },
+      data: { sprintId: null, version: { increment: 1 } },
+    });
+
+    if (carry.length > 0) {
+      await tx.activity.createMany({
+        data: carry.map((issueId) =>
+          ActivityService.entry({
+            projectId,
+            issueId,
+            entityType: 'ISSUE',
+            entityId: issueId,
+            actorId,
+            action: 'SPRINT_CHANGED',
+            field: 'sprintId',
+            oldValue: sprint.id.toString(),
+            newValue: next!.id.toString(),
+          }),
+        ),
+      });
+    }
+
+    await tx.activity.create({
+      data: ActivityService.entry({
+        projectId,
+        entityType: 'SPRINT',
+        entityId: sprint.id,
+        actorId,
+        action: 'SPRINT_COMPLETED',
+      }),
+    });
+
+    let started = false;
+    if (autoStart && day(next.startDate) <= today) {
+      await this.doStart(tx, next.id, projectId, true);
+      started = true;
+    }
 
     return {
+      ...this.toResponse(completed),
+      carriedCount: carry.length,
+      nextSprint: { id: next.id.toString(), name: next.name, started },
+    };
+  }
+
+  private totals(sprintStatus: string, rows: ScopeRow[]) {
+    const done = rows.filter(
+      (row) =>
+        row.removedAt === null && (sprintStatus === 'COMPLETED' || row.issue.status === 'DONE'),
+    );
+    const points = (list: ScopeRow[]) =>
+      list.reduce((sum, row) => sum + (row.issue.storyPoints ?? 0), 0);
+
+    return {
+      issueCount: rows.length,
+      doneCount: done.length,
+      totalPoints: points(rows),
+      donePoints: points(done),
+      unestimatedCount: rows.filter((row) => row.issue.storyPoints === null).length,
+    };
+  }
+
+  private async requireSprint(sprintId: string, actor: AuthenticatedUser) {
+    if (!/^\d+$/.test(sprintId)) throw problems.notFound('No sprint with that id.');
+
+    const sprint = await this.prisma.sprint.findUnique({
+      where: { id: BigInt(sprintId) },
+      include: { project: { select: { id: true, key: true, isArchived: true } } },
+    });
+    if (!sprint) throw problems.notFound('No sprint with that id.');
+
+    await this.access.requireMember(sprint.project.key, actor);
+    return sprint;
+  }
+
+  private toResponse(sprint: {
+    id: bigint;
+    name: string;
+    status: string;
+    goal: string;
+    retroWell: string;
+    retroImprove: string;
+    startDate: Date;
+    endDate: Date;
+    epicId: bigint | null;
+  }) {
+    return {
       id: sprint.id.toString(),
-      projectKey,
       name: sprint.name,
-      goal: sprint.goal,
-      startDate: sprint.startDate.toISOString().slice(0, 10),
-      endDate: sprint.endDate.toISOString().slice(0, 10),
       status: sprint.status,
-      committedPoints: sprint.committedPoints,
-      completedPoints: sprint.completedPoints,
-      scopeAddedPoints: members
-        .filter((link) => link.addedAfterStart)
-        .reduce((total, link) => total + (link.issue.storyPoints ?? 0), 0),
-      issueCount: members.length,
-      unestimatedCount: members.filter((link) => link.issue.storyPoints === null).length,
-      issues: members.map((link) => ({
-        key: `${projectKey}-${link.issue.number}`,
-        title: link.issue.title,
-        status: link.issue.status,
-        storyPoints: link.issue.storyPoints,
-        addedAfterStart: link.addedAfterStart,
-      })),
-      startedAt: sprint.startedAt ? sprint.startedAt.toISOString() : null,
-      closedAt: sprint.closedAt ? sprint.closedAt.toISOString() : null,
+      goal: sprint.goal,
+      retroWell: sprint.retroWell,
+      retroImprove: sprint.retroImprove,
+      startDate: day(sprint.startDate),
+      endDate: day(sprint.endDate),
+      dayCount: Math.round((sprint.endDate.getTime() - sprint.startDate.getTime()) / DAY) + 1,
+      epicId: sprint.epicId ? sprint.epicId.toString() : null,
+    };
+  }
+
+  private toIssueResponse(issue: Prisma.IssueGetPayload<{ include: typeof ISSUE_INCLUDE }>) {
+    return {
+      id: issue.id.toString(),
+      key: issue.key,
+      projectKey: issue.project.key,
+      number: issue.number,
+      type: issue.type,
+      title: issue.title,
+      description: issue.description,
+      status: issue.status,
+      priority: issue.priority,
+      storyPoints: issue.storyPoints,
+      estimateMinutes: issue.estimateMinutes,
+      dueDate: issue.dueDate ? day(issue.dueDate) : null,
+      labels: issue.labels,
+      assignee: issue.assignee
+        ? { id: issue.assignee.id.toString(), email: issue.assignee.email, fullName: issue.assignee.fullName }
+        : null,
+      reporter: {
+        id: issue.reporter.id.toString(),
+        email: issue.reporter.email,
+        fullName: issue.reporter.fullName,
+      },
+      version: issue.version,
+      sprint: issue.sprint ? { id: issue.sprint.id.toString(), name: issue.sprint.name } : null,
+      epic: issue.epic ? { number: issue.epic.number, name: issue.epic.name } : null,
+      parentKey: issue.parent?.key ?? null,
+      reviewNote: issue.reviewNote,
+      sideColumn: issue.sideColumn,
+      createdAt: issue.createdAt.toISOString(),
+      updatedAt: issue.updatedAt.toISOString(),
+      doneAt: issue.doneAt ? issue.doneAt.toISOString() : null,
     };
   }
 }

@@ -1,28 +1,18 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { AccessService } from '../access/access.service';
 import { problems } from '../common/problem-details.exception';
 import { PrismaService } from '../prisma/prisma.module';
-import { PermissionsService } from '../permissions/permissions.service';
-import {
-  DEFAULT_MEMBER_ROLE,
-  PERMISSIONS,
-  isPermission,
-  type Permission,
-} from '../permissions/permissions.constants';
 import type { AuthenticatedUser } from '../auth/jwt-auth.guard';
-import type { AddMemberDto, CreateProjectDto, UpdateMemberDto, UpdateProjectDto } from './dto/project.dto';
+import type { CreateProjectDto, UpdateProjectDto } from './dto/project.dto';
 
 const KEY_PATTERN = /^[A-Z]{2,10}$/;
-
-const ROLE_SELECT = { id: true, key: true, name: true, permissions: true } as const;
-
-type ProjectWithMembers = Awaited<ReturnType<ProjectsService['requireMembership']>>;
 
 @Injectable()
 export class ProjectsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly permissions: PermissionsService,
+    private readonly access: AccessService,
   ) {}
 
   async list(actor: AuthenticatedUser, includeArchived: boolean, page: number, size: number) {
@@ -52,8 +42,14 @@ export class ProjectsService {
   }
 
   async findByKeyForActor(key: string, actor: AuthenticatedUser) {
-    const project = await this.requireMembership(key, actor);
-    return this.toResponse(project, actor);
+    const project = await this.access.requireMember(key, actor);
+
+    const row = await this.prisma.project.findUniqueOrThrow({
+      where: { id: project.id },
+      include: this.includeMembers(),
+    });
+
+    return this.toResponse(row, actor);
   }
 
   async create(actor: AuthenticatedUser, dto: CreateProjectDto) {
@@ -77,7 +73,13 @@ export class ProjectsService {
     const existing = await this.prisma.project.findFirst({ where: { key } });
     if (existing) throw problems.projectKeyTaken(key);
 
-    const roleId = await this.permissions.roleIdForGlobalRole(actor.role);
+    if (!dto.organizationId) {
+      throw problems.unprocessable('Choose an organization to create the project in.', {
+        field: 'organizationId',
+      });
+    }
+
+    const organizationId = await this.resolveOrganization(dto.organizationId, actor);
 
     try {
       const project = await this.prisma.$transaction(async (tx) => {
@@ -89,11 +91,14 @@ export class ProjectsService {
             objectives: dto.objectives?.trim() ?? '',
             startDate,
             endDate,
+            organizationId,
             managerId: actor.id,
           },
         });
 
-        await tx.projectMember.create({ data: { projectId: created.id, userId: actor.id, roleId } });
+        await tx.projectMember.create({
+          data: { projectId: created.id, userId: actor.id, role: 'PM' },
+        });
 
         return tx.project.findUniqueOrThrow({
           where: { id: created.id },
@@ -111,23 +116,27 @@ export class ProjectsService {
   }
 
   async update(key: string, actor: AuthenticatedUser, dto: UpdateProjectDto) {
-    const project = await this.requireMembership(key, actor);
-    this.assertPermission(project, actor, 'PROJECT_EDIT', 'Only a project manager or an administrator may do this.');
+    const project = await this.access.requirePm(key, actor);
 
     if (dto.key !== undefined && dto.key.trim().toUpperCase() !== project.key) {
       throw problems.fieldImmutable('key');
     }
 
-    const data: Prisma.ProjectUpdateInput = {};
+    const data: Prisma.ProjectUncheckedUpdateInput = {};
     if (dto.name !== undefined) data.name = dto.name.trim();
     if (dto.description !== undefined) data.description = dto.description.trim();
     if (dto.objectives !== undefined) data.objectives = dto.objectives.trim();
     if (dto.startDate !== undefined) data.startDate = new Date(dto.startDate);
     if (dto.endDate !== undefined) data.endDate = new Date(dto.endDate);
-    if (dto.isArchived !== undefined) data.isArchived = dto.isArchived;
+    if (dto.timezone !== undefined) data.timezone = dto.timezone;
+    if (dto.isArchived !== undefined) {
+      data.isArchived = dto.isArchived;
+      data.archivedAt = dto.isArchived ? new Date() : null;
+    }
 
-    const start = dto.startDate ? new Date(dto.startDate) : project.startDate;
-    const end = dto.endDate ? new Date(dto.endDate) : project.endDate;
+    const row = await this.prisma.project.findUniqueOrThrow({ where: { id: project.id } });
+    const start = dto.startDate ? new Date(dto.startDate) : row.startDate;
+    const end = dto.endDate ? new Date(dto.endDate) : row.endDate;
     if (end.getTime() < start.getTime()) {
       throw problems.unprocessable('The end date must not be before the start date.', {
         field: 'endDate',
@@ -143,215 +152,144 @@ export class ProjectsService {
     return this.toResponse(updated, actor);
   }
 
-  async listMembers(key: string, actor: AuthenticatedUser) {
-    const project = await this.requireMembership(key, actor);
-    return project.members.map((member) => this.toMemberResponse(member));
+  async remove(key: string, actor: AuthenticatedUser) {
+    const project = await this.access.requirePm(key, actor);
+
+    await this.prisma.project.update({
+      where: { id: project.id },
+      data: { isArchived: true, archivedAt: new Date() },
+    });
   }
 
-  async listCandidates(key: string, actor: AuthenticatedUser) {
-    const project = await this.requireMembership(key, actor);
-    this.assertPermission(
-      project,
-      actor,
-      'MEMBER_MANAGE',
-      'Only a project manager or an administrator may do this.',
-    );
+  async listMembers(key: string, actor: AuthenticatedUser) {
+    const project = await this.access.requireMember(key, actor);
 
-    const memberIds = new Set(project.members.map((member) => member.userId));
-
-    const users = await this.prisma.user.findMany({
-      where: { isActive: true },
-      orderBy: { fullName: 'asc' },
-      select: { id: true, email: true, fullName: true, role: true },
+    const rows = await this.prisma.projectMember.findMany({
+      where: { projectId: project.id },
+      orderBy: { addedAt: 'asc' },
+      include: { user: { select: { id: true, email: true, fullName: true, role: true } } },
     });
 
-    return users
-      .filter((user) => !memberIds.has(user.id))
-      .map((user) => ({
-        id: user.id.toString(),
-        email: user.email,
-        fullName: user.fullName,
-        role: user.role,
-      }));
+    return rows.map((row) => this.toMemberResponse(row));
   }
 
-  async addMember(key: string, actor: AuthenticatedUser, dto: AddMemberDto) {
-    const project = await this.requireMembership(key, actor);
-    this.assertPermission(project, actor, 'MEMBER_MANAGE', 'Only a project manager or an administrator may do this.');
+  async addMember(key: string, actor: AuthenticatedUser, userId: string, role: 'PM' | 'MEMBER') {
+    const project = await this.access.requirePm(key, actor);
 
-    const user = await this.prisma.user.findUnique({ where: { id: this.parseId(dto.userId) } });
+    const target = this.parseId(userId);
+    const user = await this.prisma.user.findUnique({ where: { id: target } });
     if (!user || !user.isActive) throw problems.notFound('No active user with that id.');
 
-    const role = await this.resolveMemberRole(dto.roleKey);
-
-    const already = await this.prisma.projectMember.findUnique({
-      where: { projectId_userId: { projectId: project.id, userId: user.id } },
+    const existing = await this.prisma.projectMember.findUnique({
+      where: { projectId_userId: { projectId: project.id, userId: target } },
+      select: { userId: true },
     });
-
-    if (already) {
-      const updated = await this.prisma.projectMember.update({
-        where: { projectId_userId: { projectId: project.id, userId: user.id } },
-        data: { roleId: role.id },
-        include: { user: true, role: { select: ROLE_SELECT } },
-      });
-      return this.toMemberResponse(updated);
-    }
+    if (existing) throw problems.unprocessable('That person is already on this project.', { field: 'userId' });
 
     const created = await this.prisma.projectMember.create({
-      data: { projectId: project.id, userId: user.id, roleId: role.id },
-      include: { user: true, role: { select: ROLE_SELECT } },
+      data: { projectId: project.id, userId: target, role },
+      include: { user: { select: { id: true, email: true, fullName: true, role: true } } },
     });
+
+    const orgMember = await this.prisma.organizationMember.findUnique({
+      where: { organizationId_userId: { organizationId: project.organizationId, userId: target } },
+      select: { userId: true },
+    });
+    if (!orgMember) {
+      await this.prisma.organizationMember.create({
+        data: { organizationId: project.organizationId, userId: target, role: 'MEMBER' },
+      });
+    }
 
     return this.toMemberResponse(created);
   }
 
-  async updateMember(key: string, actor: AuthenticatedUser, targetUserId: string, dto: UpdateMemberDto) {
-    const project = await this.requireMembership(key, actor);
-    this.assertPermission(project, actor, 'MEMBER_MANAGE', 'Only a project manager or an administrator may do this.');
+  async updateMember(key: string, actor: AuthenticatedUser, userId: string, role: 'PM' | 'MEMBER') {
+    const project = await this.access.requirePm(key, actor);
 
-    const userId = this.parseId(targetUserId);
+    const target = this.parseId(userId);
     const membership = await this.prisma.projectMember.findUnique({
-      where: { projectId_userId: { projectId: project.id, userId } },
+      where: { projectId_userId: { projectId: project.id, userId: target } },
+      select: { userId: true },
     });
     if (!membership) throw problems.notFound('That user is not a member of this project.');
 
-    const role = await this.resolveMemberRole(dto.roleKey);
-
     const updated = await this.prisma.projectMember.update({
-      where: { projectId_userId: { projectId: project.id, userId } },
-      data: { roleId: role.id },
-      include: { user: true, role: { select: ROLE_SELECT } },
+      where: { projectId_userId: { projectId: project.id, userId: target } },
+      data: { role },
+      include: { user: { select: { id: true, email: true, fullName: true, role: true } } },
     });
 
     return this.toMemberResponse(updated);
   }
 
-  async removeMember(key: string, actor: AuthenticatedUser, targetUserId: string) {
-    const project = await this.requireMembership(key, actor);
-    this.assertPermission(project, actor, 'MEMBER_MANAGE', 'Only a project manager or an administrator may do this.');
+  async removeMember(key: string, actor: AuthenticatedUser, userId: string) {
+    const project = await this.access.requirePm(key, actor);
 
-    const userId = this.parseId(targetUserId);
+    const target = this.parseId(userId);
 
-    if (userId === project.managerId) {
+    if (target === project.managerId) {
       throw problems.unprocessable('The project manager cannot be removed from the project.', {
         field: 'userId',
       });
     }
 
     const membership = await this.prisma.projectMember.findUnique({
-      where: { projectId_userId: { projectId: project.id, userId } },
+      where: { projectId_userId: { projectId: project.id, userId: target } },
+      select: { userId: true },
     });
     if (!membership) throw problems.notFound('That user is not a member of this project.');
 
     await this.prisma.$transaction([
       this.prisma.issue.updateMany({
-        where: { projectId: project.id, assigneeId: userId },
+        where: { projectId: project.id, assigneeId: target },
         data: { assigneeId: null },
       }),
       this.prisma.projectMember.delete({
-        where: { projectId_userId: { projectId: project.id, userId } },
+        where: { projectId_userId: { projectId: project.id, userId: target } },
       }),
     ]);
   }
 
-  async requireMembership(key: string, actor: AuthenticatedUser) {
-    const normalized = key.trim().toUpperCase();
+  async board(projectKey: string, actor: AuthenticatedUser) {
+    const project = await this.access.requireMember(projectKey, actor);
 
-    const project = await this.prisma.project.findFirst({
-      where: { key: normalized },
-      include: this.includeMembers(),
+    const row = await this.prisma.project.findUniqueOrThrow({
+      where: { id: project.id },
+      select: { boardConfig: true },
     });
 
-    if (!project || !project.members.some((member) => member.userId === actor.id)) {
-      throw problems.notFound(`No project with the key ${normalized}.`);
-    }
-
-    return project;
+    return {
+      config: row.boardConfig,
+      myRole: project.role,
+      isArchived: project.isArchived,
+    };
   }
 
-  async requirePermission(
-    key: string,
-    actor: AuthenticatedUser,
-    permission: Permission,
-    detail: string,
-  ) {
-    const project = await this.requireMembership(key, actor);
-    this.assertPermission(project, actor, permission, detail);
-    return project;
-  }
+  async saveBoard(projectKey: string, actor: AuthenticatedUser, config: unknown) {
+    const project = await this.access.requireMember(projectKey, actor);
 
-  async projectsGranting(
-    projectIds: bigint[],
-    actor: AuthenticatedUser,
-    permission: Permission,
-  ): Promise<bigint[]> {
-    if (projectIds.length === 0) return [];
-    if (actor.role === 'ADMIN') return projectIds;
-
-    const rows = await this.prisma.projectMember.findMany({
-      where: { userId: actor.id, projectId: { in: projectIds } },
-      select: {
-        projectId: true,
-        role: { select: { id: true, permissions: true } },
-      },
+    const updated = await this.prisma.project.update({
+      where: { id: project.id },
+      data: { boardConfig: (config ?? {}) as Prisma.InputJsonValue },
+      select: { boardConfig: true },
     });
 
-    const grants = await this.prisma.projectRoleGrant.findMany({
-      where: { projectId: { in: projectIds } },
-      select: { projectId: true, roleId: true, permissions: true },
+    return { config: updated.boardConfig };
+  }
+
+  private async resolveOrganization(id: string, actor: AuthenticatedUser): Promise<bigint> {
+    if (!/^\d+$/.test(id)) throw problems.notFound('No organization with that id.');
+    const organizationId = BigInt(id);
+
+    const membership = await this.prisma.organizationMember.findUnique({
+      where: { organizationId_userId: { organizationId, userId: actor.id } },
+      select: { role: true },
     });
-    const byPair = new Map(grants.map((g) => [`${g.projectId}:${g.roleId}`, g.permissions]));
-
-    return rows
-      .filter((row) => {
-        const override = byPair.get(`${row.projectId}:${row.role.id}`);
-        const source = override ?? row.role.permissions;
-        return source.includes(permission);
-      })
-      .map((row) => row.projectId);
-  }
-
-  effectivePermissions(
-    project: Awaited<ReturnType<ProjectsService['requireMembership']>>,
-    actor: AuthenticatedUser,
-  ): Permission[] {
-    if (actor.role === 'ADMIN') return [...PERMISSIONS];
-
-    const member = project.members.find((row) => row.userId === actor.id);
-    if (!member) return [];
-
-    const grant = project.roleGrants.find((row) => row.roleId === member.roleId);
-    const source = grant ? grant.permissions : member.role.permissions;
-
-    const seen = new Set<Permission>();
-    for (const value of source) {
-      if (isPermission(value)) seen.add(value);
+    if (membership?.role !== 'OWNER') {
+      throw problems.forbiddenRole('Only an owner of this organization can start a project in it.');
     }
-    return [...seen];
-  }
-
-  assertPermission(
-    project: Awaited<ReturnType<ProjectsService['requireMembership']>>,
-    actor: AuthenticatedUser,
-    permission: Permission,
-    detail: string,
-  ): void {
-    if (!this.effectivePermissions(project, actor).includes(permission)) {
-      throw problems.forbiddenRole(detail);
-    }
-  }
-
-  private async resolveMemberRole(roleKey: string | undefined) {
-    if (roleKey === undefined) {
-      return this.permissions.requireRoleByKey(DEFAULT_MEMBER_ROLE);
-    }
-
-    const normalized = roleKey.trim().toUpperCase();
-    const role = await this.prisma.role.findUnique({ where: { key: normalized }, select: ROLE_SELECT });
-    if (!role) {
-      throw problems.unprocessable(`No role with the key ${normalized}.`, { field: 'roleKey' });
-    }
-    return role;
+    return organizationId;
   }
 
   private parseId(raw: string): bigint {
@@ -362,20 +300,17 @@ export class ProjectsService {
   private includeMembers() {
     return {
       manager: { select: { id: true, email: true, fullName: true, role: true } },
+      organization: { select: { id: true, name: true } },
       members: {
         orderBy: { addedAt: 'asc' as const },
-        include: {
-          user: { select: { id: true, email: true, fullName: true, role: true } },
-          role: { select: ROLE_SELECT },
-        },
+        include: { user: { select: { id: true, email: true, fullName: true, role: true } } },
       },
-      roleGrants: { select: { roleId: true, permissions: true } },
     };
   }
 
   private toMemberResponse(member: {
     user: { id: bigint; email: string; fullName: string; role: string };
-    role: { key: string; name: string } | null;
+    role: string;
     addedAt: Date;
   }) {
     return {
@@ -383,13 +318,38 @@ export class ProjectsService {
       email: member.user.email,
       fullName: member.user.fullName,
       role: member.user.role,
-      roleKey: member.role?.key ?? DEFAULT_MEMBER_ROLE,
-      roleName: member.role?.name ?? 'Developers',
+      projectRole: member.role,
       addedAt: member.addedAt.toISOString(),
     };
   }
 
-  private toResponse(project: ProjectWithMembers, actor: AuthenticatedUser) {
+  private toResponse(
+    project: {
+      id: bigint;
+      key: string;
+      name: string;
+      description: string;
+      objectives: string;
+      startDate: Date;
+      endDate: Date;
+      timezone: string;
+      isArchived: boolean;
+      nextIssueNumber: number;
+      createdAt: Date;
+      managerId: bigint;
+      manager: { id: bigint; email: string; fullName: string; role: string };
+      organization: { id: bigint; name: string };
+      members: {
+        userId: bigint;
+        role: string;
+        user: { id: bigint; email: string; fullName: string; role: string };
+        addedAt: Date;
+      }[];
+    },
+    actor: AuthenticatedUser,
+  ) {
+    const mine = project.members.find((member) => member.userId === actor.id);
+
     return {
       id: project.id.toString(),
       key: project.key,
@@ -398,8 +358,10 @@ export class ProjectsService {
       objectives: project.objectives,
       startDate: project.startDate.toISOString().slice(0, 10),
       endDate: project.endDate.toISOString().slice(0, 10),
+      timezone: project.timezone,
       isArchived: project.isArchived,
       nextIssueNumber: project.nextIssueNumber,
+      organization: { id: project.organization.id.toString(), name: project.organization.name },
       manager: {
         id: project.manager.id.toString(),
         email: project.manager.email,
@@ -408,8 +370,9 @@ export class ProjectsService {
         addedAt: project.createdAt.toISOString(),
       },
       members: project.members.map((member) => this.toMemberResponse(member)),
-      permissions: this.effectivePermissions(project, actor),
+      myRole: mine?.role ?? null,
       createdAt: project.createdAt.toISOString(),
     };
   }
 }
+

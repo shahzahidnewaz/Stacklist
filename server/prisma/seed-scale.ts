@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Prisma, PrismaClient } from '@prisma/client';
+import type { Prisma} from '@prisma/client';
+import { PrismaClient } from '@prisma/client';
 import { hash } from '@node-rs/argon2';
 
 loadEnvFile();
@@ -14,8 +15,8 @@ const ISSUES_PER_PROJECT = Number(process.env.SCALE_ISSUES ?? 1000);
 const BATCH = 500;
 
 const TYPES = ['STORY', 'TASK', 'BUG'] as const;
-const STATUSES = ['TO_DO', 'IN_PROGRESS', 'IN_REVIEW', 'DONE'] as const;
-const PRIORITIES = ['LOWEST', 'LOW', 'MEDIUM', 'HIGH', 'HIGHEST'] as const;
+const STATUSES = ['TODO', 'IN_PROGRESS', 'IN_REVIEW', 'DONE'] as const;
+const PRIORITIES = ['LOW', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] as const;
 const POINTS = [1, 2, 3, 5, 8, 13, 21];
 
 const WORDS = [
@@ -54,7 +55,7 @@ async function main() {
         email: `scale${i}@stacklist.local`,
         fullName: `Scale User ${i}`,
         passwordHash,
-        role: i === 0 ? 'PROJECT_MANAGER' : 'TEAM_MEMBER',
+        role: i === 0 ? 'PM' : 'MEMBER',
         mustResetPw: false,
       },
     });
@@ -64,13 +65,11 @@ async function main() {
   const managerId = users[0];
   const random = rng(4242);
 
-  const developer = await prisma.role.findUnique({ where: { key: 'DEVELOPER' }, select: { id: true } });
-  if (!developer) throw new Error('Seed is missing the DEVELOPER role. Run the migrations first.');
-  const developerRoleId = developer.id;
-
-  const managerRole = await prisma.role.findUnique({ where: { key: 'PROJECT_MANAGER' }, select: { id: true } });
-  if (!managerRole) throw new Error('Seed is missing the PROJECT_MANAGER role. Run the migrations first.');
-  const managerRoleId = managerRole.id;
+  const org = await prisma.organization.create({ data: { name: 'Scale organization' } });
+  await prisma.organizationMember.createMany({
+    data: users.map((userId) => ({ organizationId: org.id, userId })),
+    skipDuplicates: true,
+  });
 
   for (let p = 0; p < PROJECT_COUNT; p += 1) {
     const key = `SC${String.fromCharCode(65 + p)}${String.fromCharCode(65 + (p % 26))}`;
@@ -87,6 +86,7 @@ async function main() {
         description: 'Generated project for performance measurement',
         startDate: new Date('2026-01-01'),
         endDate: new Date('2027-01-01'),
+        organizationId: org.id,
         managerId,
         nextIssueNumber: ISSUES_PER_PROJECT + 1,
       },
@@ -96,7 +96,7 @@ async function main() {
       data: users.map((userId) => ({
         projectId: project.id,
         userId,
-        roleId: userId === managerId ? managerRoleId : developerRoleId,
+        role: userId === managerId ? ('PM' as const) : ('MEMBER' as const),
       })),
     });
 
@@ -106,6 +106,7 @@ async function main() {
       rows.push({
         projectId: project.id,
         number: n,
+        key: `${key}-${n}`,
         type: TYPES[Math.floor(random() * TYPES.length)],
         title: `${word} flow ${n} ${Math.floor(random() * 1000)}`,
         description: 'Generated issue for performance measurement',
@@ -114,7 +115,7 @@ async function main() {
         storyPoints: POINTS[Math.floor(random() * POINTS.length)],
         assigneeId: users[Math.floor(random() * users.length)],
         reporterId: managerId,
-        backlogRank: new Prisma.Decimal(n * 1000),
+        rank: n * 1000,
         version: 1,
       });
     }
@@ -167,8 +168,8 @@ function loadEnvFile() {
       if (!match || match[1].startsWith('#')) continue;
       process.env[match[1]] ??= match[2].replace(/^["']|["']$/g, '');
     }
-  } catch {
-    // Rely on the ambient environment.
+  } catch (error) {
+    if (process.env.NODE_ENV !== 'test') console.warn(error);
   }
 }
 

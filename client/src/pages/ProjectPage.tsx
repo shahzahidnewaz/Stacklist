@@ -11,17 +11,16 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from '@dnd-kit/core';
-import { ArrowDown, ArrowUp, GripVertical } from 'lucide-react';
+import { ArrowDown, ArrowUp, GripVertical, Plus } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import { Link as RouterLink, useParams } from 'react-router-dom';
+import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
 import { ApiError } from '../api/client';
-import { useBacklog, useCreateIssue, useEpicActions, useEpics, useProject, useRankIssue } from '../api/hooks';
+import { useBacklog, useEpicActions, useEpics, useIssueActions, useProject } from '../api/hooks';
 import { STORY_POINTS, TYPE_LABELS, type Issue, type IssueType } from '../api/types';
-import { useAuth } from '../auth/AuthContext';
 import { EpicPanel } from '../components/EpicPanel';
 import { EpicSelect } from '../components/EpicSelect';
-import { IssueTypeIcon, StatusLozenge } from '../components/IssueBadges';
-import { ProjectTabs } from '../components/ProjectTabs';
+import { IssueTypeIcon, PriorityIcon, StatusLozenge } from '../components/IssueBadges';
+import { ProjectHeader } from '../components/ProjectHeader';
 import { Alert, AlertDescription } from '../components/ui/alert';
 import { Button } from '../components/ui/button';
 import { Card, CardContent } from '../components/ui/card';
@@ -86,9 +85,7 @@ function BacklogRow({
         setDropRef(element);
       }}
       data-key={issue.key}
-      className={`transition-colors ${isDragging ? 'opacity-40' : ''} ${
-        isOver ? 'bg-accent' : ''
-      }`}
+      className={`transition-colors ${isDragging ? 'opacity-40' : ''} ${isOver ? 'bg-accent' : ''}`}
     >
       <TableCell>
         <span className="flex items-center gap-2">
@@ -104,6 +101,9 @@ function BacklogRow({
       <TableCell className="max-w-md truncate">{issue.title}</TableCell>
       <TableCell>
         <StatusLozenge status={issue.status} />
+      </TableCell>
+      <TableCell>
+        <PriorityIcon priority={issue.priority} />
       </TableCell>
       <TableCell>{issue.storyPoints ?? '—'}</TableCell>
       <TableCell className="text-muted-foreground">{issue.assignee?.fullName ?? 'Unassigned'}</TableCell>
@@ -139,9 +139,7 @@ function BacklogRow({
               onClick={() => previousKey && onRank({ issueKey: issue.key, beforeKey: previousKey })}
             >
               <ArrowUp />
-              <span className="sr-only">
-                Move {issue.key} above {previousKey ?? 'the first issue'}
-              </span>
+              <span className="sr-only">Move {issue.key} above {previousKey ?? 'the first issue'}</span>
             </Button>
             <Button
               variant="outline"
@@ -150,9 +148,7 @@ function BacklogRow({
               onClick={() => nextKey && onRank({ issueKey: issue.key, afterKey: nextKey })}
             >
               <ArrowDown />
-              <span className="sr-only">
-                Move {issue.key} below {nextKey ?? 'the last issue'}
-              </span>
+              <span className="sr-only">Move {issue.key} below {nextKey ?? 'the last issue'}</span>
             </Button>
           </div>
         </TableCell>
@@ -163,11 +159,10 @@ function BacklogRow({
 
 export function ProjectPage() {
   const { key } = useParams<{ key: string }>();
-  const { user } = useAuth();
+  const navigate = useNavigate();
   const project = useProject(key);
   const backlog = useBacklog(key);
-  const createIssue = useCreateIssue(key ?? '');
-  const rankIssue = useRankIssue(key ?? '');
+  const issues = useIssueActions('', key);
   const epics = useEpics(key);
   const epicActions = useEpicActions(key ?? '');
 
@@ -186,7 +181,7 @@ export function ProjectPage() {
     useSensor(KeyboardSensor),
   );
 
-  const canRank = user?.role === 'ADMIN' || user?.role === 'PROJECT_MANAGER';
+  const canRank = project.data?.myRole === 'PM';
 
   async function handleCreate(event: FormEvent) {
     event.preventDefault();
@@ -201,18 +196,21 @@ export function ProjectPage() {
         stepsToReproduce: '1. Reproduce the problem',
         expectedResult: 'The action succeeds',
         actualResult: 'The action fails',
-        severity: 'MAJOR',
+        severity: 'HIGH',
       };
     }
 
     try {
-      await createIssue.mutateAsync(body);
+      const created = await issues.create.mutateAsync({ project: key ?? '', body });
       setTitle('');
       setStoryPoints('');
       setType('STORY');
       setOpen(false);
+      navigate(`/issues/${created.key}`);
     } catch (caught) {
-      setFormError(caught instanceof ApiError ? (caught.problem.detail ?? caught.problem.title) : 'Failed to create the issue.');
+      setFormError(
+        caught instanceof ApiError ? (caught.problem.detail ?? caught.problem.title) : 'Failed to create the issue.',
+      );
     }
   }
 
@@ -220,7 +218,7 @@ export function ProjectPage() {
     setRankError(null);
     setPending(true);
     try {
-      await rankIssue.mutateAsync(request);
+      await issues.rank.mutateAsync({ project: key ?? '', body: { ...request } });
     } catch (caught) {
       setRankError(
         caught instanceof ApiError
@@ -235,7 +233,7 @@ export function ProjectPage() {
   async function handleAssignEpic(issueKey: string, epicNumber: number | null) {
     setRankError(null);
     try {
-      await epicActions.assign.mutateAsync({ issueKeys: [issueKey], epicNumber });
+      await epicActions.bulkAssign.mutateAsync({ issueKeys: [issueKey], epicNumber });
     } catch (caught) {
       setRankError(
         caught instanceof ApiError
@@ -268,25 +266,6 @@ export function ProjectPage() {
     );
   }
 
-  if (project.isLoading) {
-    return (
-      <main className="mx-auto w-full max-w-6xl p-6">
-        <Skeleton className="mb-4 h-9 w-64" />
-        <Skeleton className="h-64 w-full" />
-      </main>
-    );
-  }
-
-  if (project.error || !project.data) {
-    return (
-      <main className="mx-auto w-full max-w-6xl p-6">
-        <Alert variant="destructive">
-          <AlertDescription>No project with the key {key}.</AlertDescription>
-        </Alert>
-      </main>
-    );
-  }
-
   const allItems = backlog.data?.items ?? [];
   const items =
     epicFilter === null
@@ -296,32 +275,16 @@ export function ProjectPage() {
         : allItems.filter((issue) => issue.epic?.number === epicFilter);
 
   return (
-    <main className="mx-auto w-full max-w-6xl p-6">
-      <div className="mb-2 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-semibold">
-            <span className="mr-2 text-sm text-muted-foreground">{project.data.key}</span>
-            {project.data.name}
-          </h1>
-          {project.data.description && (
-            <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{project.data.description}</p>
-          )}
-        </div>
-
-        <div className="flex shrink-0 items-center gap-2">
-          <Button onClick={() => setOpen((value) => !value)}>
-            {open ? 'Cancel' : 'New issue'}
-          </Button>
-        </div>
-      </div>
-
-      <ProjectTabs projectKey={key ?? ''} />
-
-      <h2 className="mt-4 mb-3 text-lg font-semibold">
-        Backlog{' '}
-        <span className="ml-1 font-normal text-muted-foreground">{backlog.data?.total ?? 0}</span>
-      </h2>
-
+    <ProjectHeader
+      projectKey={key}
+      title={`Backlog (${backlog.data?.total ?? 0})`}
+      actions={
+        <Button onClick={() => setOpen((value) => !value)}>
+          <Plus />
+          {open ? 'Cancel' : 'New issue'}
+        </Button>
+      }
+    >
       {open && (
         <Card className="mb-6">
           <CardContent>
@@ -375,8 +338,8 @@ export function ProjectPage() {
               )}
 
               <div>
-                <Button type="submit" disabled={createIssue.isPending}>
-                  {createIssue.isPending ? 'Creating…' : 'Create issue'}
+                <Button type="submit" disabled={issues.create.isPending}>
+                  {issues.create.isPending ? 'Creating…' : 'Create issue'}
                 </Button>
               </div>
             </form>
@@ -404,7 +367,7 @@ export function ProjectPage() {
         onCreate={async (name) => {
           await epicActions.create.mutateAsync({ name });
         }}
-        canCreate={!project.data.isArchived}
+        canCreate={!project.data?.isArchived}
       />
 
       {rankError && (
@@ -427,6 +390,7 @@ export function ProjectPage() {
                   <TableHead>Key</TableHead>
                   <TableHead>Title</TableHead>
                   <TableHead>Status</TableHead>
+                  <TableHead>Priority</TableHead>
                   <TableHead>Points</TableHead>
                   <TableHead>Assignee</TableHead>
                   <TableHead>Epic</TableHead>
@@ -467,6 +431,6 @@ export function ProjectPage() {
           </DragOverlay>
         </DndContext>
       )}
-    </main>
+    </ProjectHeader>
   );
 }

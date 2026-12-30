@@ -145,7 +145,7 @@ export function EpicsPage() {
 }
 
 function EpicTaskList({ projectKey, epicNumber }: { projectKey: string; epicNumber: number }) {
-  const { data, isLoading } = useEpic(projectKey, epicNumber);
+  const { data, isLoading } = useEpic(projectKey, String(epicNumber));
 
   if (isLoading) return <Skeleton className="m-4 h-24" />;
 

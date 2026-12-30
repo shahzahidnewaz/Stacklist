@@ -3,7 +3,8 @@ import {
   Layers,
   LayoutDashboard,
   List,
-  ShieldCheck,
+  MessageSquare,
+  Settings,
   Timer,
   Users,
 } from 'lucide-react';
@@ -11,25 +12,22 @@ import { NavLink } from 'react-router-dom';
 
 const TABS = [
   { slug: 'summary', label: 'Summary', icon: LayoutDashboard },
-  { slug: '', label: 'Backlog', icon: List },
+  { slug: 'backlog', label: 'Backlog', icon: List },
   { slug: 'sprints', label: 'Sprints', icon: Timer },
   { slug: 'board', label: 'Board', icon: Kanban },
   { slug: 'epics', label: 'Epics', icon: Layers },
-  { slug: 'people', label: 'People', icon: Users },
-  { slug: 'permissions', label: 'Permissions', icon: ShieldCheck },
+  { slug: 'team', label: 'Team', icon: Users },
+  { slug: 'chat', label: 'Chat', icon: MessageSquare },
+  { slug: 'settings', label: 'Settings', icon: Settings },
 ] as const;
 
 export function ProjectTabs({ projectKey }: { projectKey: string }) {
   return (
-    <nav
-      aria-label={`Project ${projectKey}`}
-      className="flex gap-2 overflow-x-auto py-2"
-    >
+    <nav aria-label={`Project ${projectKey}`} className="flex gap-2 overflow-x-auto py-2">
       {TABS.map(({ slug, label, icon: Icon }) => (
         <NavLink
           key={label}
-          to={slug ? `/projects/${projectKey}/${slug}` : `/projects/${projectKey}`}
-          end
+          to={`/projects/${projectKey}/${slug}`}
           className={({ isActive }) =>
             `flex shrink-0 items-center gap-2 rounded-lg border-2 px-4 py-2 text-sm font-bold transition-all ${
               isActive

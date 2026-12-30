@@ -27,22 +27,23 @@ describe('Epics (e2e)', () => {
       alphabet[Math.floor(Math.random() * alphabet.length)],
     ).join('');
 
+    const org = await owner.organization.create({ data: { name: 'Epics test org' } });
+
     const project = await owner.project.create({
       data: {
         key: `EP${suffix}`,
         name: 'Epics test project',
         startDate: new Date('2026-11-01'),
         endDate: new Date('2027-01-31'),
+        organizationId: org.id,
         managerId,
       },
     });
     projectId = project.id;
     projectKey = project.key;
 
-    const managerRole = await owner.role.findUniqueOrThrow({ where: { key: 'PROJECT_MANAGER' } });
-
     await owner.projectMember.create({
-      data: { projectId, userId: managerId, roleId: managerRole.id },
+      data: { projectId, userId: managerId, role: 'PM' },
     });
 
     const login = await request(app.getHttpServer())
@@ -53,9 +54,12 @@ describe('Epics (e2e)', () => {
   });
 
   afterAll(async () => {
-    await owner.issue.deleteMany({ where: { projectId } });
-    await owner.epic.deleteMany({ where: { projectId } });
     await owner.activity.deleteMany({ where: { projectId } });
+    await owner.comment.deleteMany({ where: { issue: { projectId } } });
+    await owner.sprintIssue.deleteMany({ where: { issue: { projectId } } });
+    await owner.issue.deleteMany({ where: { projectId } });
+    await owner.sprint.deleteMany({ where: { projectId } });
+    await owner.epic.deleteMany({ where: { projectId } });
     await owner.projectMember.deleteMany({ where: { projectId } });
     await owner.project.delete({ where: { id: projectId } });
     await owner.$disconnect();
@@ -95,7 +99,7 @@ describe('Epics (e2e)', () => {
     expect(res.body.issueCount).toBe(0);
     expect(res.body.doneCount).toBe(0);
     expect(res.body.completionPercent).toBe(0);
-    expect(res.body.byStatus).toEqual({ TO_DO: 0, IN_PROGRESS: 0, IN_REVIEW: 0, DONE: 0 });
+    expect(res.body.byStatus).toEqual({ TODO: 0, IN_PROGRESS: 0, IN_REVIEW: 0, DONE: 0 });
   });
 
   it('numbers a second epic 2', async () => {
@@ -113,7 +117,7 @@ describe('Epics (e2e)', () => {
       .post(`/api/v1/projects/${projectKey}/epics`)
       .set(auth())
       .send({ name: '   ' })
-      .expect(422);
+      .expect(400);
 
     expect(res.body.code).toBe('VALIDATION_FAILED');
   });
@@ -129,7 +133,7 @@ describe('Epics (e2e)', () => {
       .expect(200);
 
     expect(res.body.updated).toBe(2);
-    expect(res.body.epicName).toBe('Checkout');
+    expect(res.body.epicNumber).toBe(1);
 
     const list = await request(app.getHttpServer())
       .get(`/api/v1/projects/${projectKey}/epics`)
@@ -152,9 +156,8 @@ describe('Epics (e2e)', () => {
       .send({ issueKeys: [issueKey], epicNumber: 1 })
       .expect(200);
 
-    const issueNumber = Number(issueKey.split('-')[1]);
     await owner.issue.update({
-      where: { projectId_number: { projectId, number: issueNumber } },
+      where: { key: issueKey },
       data: { status: 'DONE', doneAt: new Date() },
     });
 
@@ -189,9 +192,9 @@ describe('Epics (e2e)', () => {
       .post(`/api/v1/projects/${projectKey}/epic-assign`)
       .set(auth())
       .send({ issueKeys: ['ECOM-1'], epicNumber: 1 })
-      .expect(400);
+      .expect(404);
 
-    expect(res.body.code).toBe('VALIDATION_FAILED');
+    expect(res.body.code).toBe('NOT_FOUND');
   });
 
   it('refuses an epic number that does not exist', async () => {
@@ -221,21 +224,37 @@ describe('Epics (e2e)', () => {
       .send({ issueKeys: [issueKey], epicNumber: null })
       .expect(200);
 
-    const issueNumber = Number(issueKey.split('-')[1]);
-    const row = await owner.issue.findUniqueOrThrow({
-      where: { projectId_number: { projectId, number: issueNumber } },
-    });
+    const row = await owner.issue.findUniqueOrThrow({ where: { key: issueKey } });
     expect(row.epicId).toBeNull();
   });
 
-  it('renames an epic', async () => {
+  it('renames an epic by its number', async () => {
     const res = await request(app.getHttpServer())
-      .patch(`/api/v1/projects/${projectKey}/epics/${projectKey}-E2`)
+      .patch(`/api/v1/projects/${projectKey}/epics/2`)
       .set(auth())
       .send({ name: 'Search and discovery' })
       .expect(200);
 
     expect(res.body.name).toBe('Search and discovery');
+  });
+
+  it('puts a single issue in an epic and takes it out again', async () => {
+    const issueKey = await createIssue('Single assign', 3);
+
+    const assigned = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectKey}/epics/2/issues`)
+      .set(auth())
+      .send({ issueKey })
+      .expect(201);
+
+    expect(assigned.body.issues.map((i: { key: string }) => i.key)).toContain(issueKey);
+
+    const removed = await request(app.getHttpServer())
+      .delete(`/api/v1/projects/${projectKey}/epics/2/issues/${issueKey}`)
+      .set(auth())
+      .expect(200);
+
+    expect(removed.body.issues.map((i: { key: string }) => i.key)).not.toContain(issueKey);
   });
 
   it('returns the issues to no epic when the epic is deleted', async () => {
@@ -247,7 +266,7 @@ describe('Epics (e2e)', () => {
     expect(before.issueCount).toBeGreaterThan(0);
 
     await request(app.getHttpServer())
-      .delete(`/api/v1/projects/${projectKey}/epics/${projectKey}-E1`)
+      .delete(`/api/v1/projects/${projectKey}/epics/1`)
       .set(auth())
       .expect(204);
 
@@ -262,7 +281,7 @@ describe('Epics (e2e)', () => {
     expect(orphans).toBe(0);
   });
 
-  it('hides epics from a user who is not a member', async () => {
+  it('refuses epics to a user who is not a member', async () => {
     const login = await request(app.getHttpServer())
       .post('/api/v1/auth/login')
       .send({ email: 'hasan@stacklist.local', password: 'Stacklist2026' })
@@ -271,8 +290,8 @@ describe('Epics (e2e)', () => {
     const res = await request(app.getHttpServer())
       .get(`/api/v1/projects/${projectKey}/epics`)
       .set('Authorization', `Bearer ${login.body.accessToken}`)
-      .expect(404);
+      .expect(403);
 
-    expect(res.body.code).toBe('NOT_FOUND');
+    expect(res.body.code).toBe('NOT_A_MEMBER');
   });
 });

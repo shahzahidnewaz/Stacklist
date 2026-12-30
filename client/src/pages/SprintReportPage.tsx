@@ -57,11 +57,11 @@ export function SprintReportPage() {
     })) ?? [];
 
   const stats = [
-    { label: 'Committed', value: data.committedPoints },
-    { label: 'Completed', value: data.completedPoints },
+    { label: 'Committed', value: data.totalPoints },
+    { label: 'Completed', value: data.donePoints },
     { label: 'Completion', value: `${data.completionPercent}%` },
-    { label: 'Issues done', value: data.issuesCompleted },
-    { label: 'Not done', value: data.issuesNotCompleted },
+    { label: 'Issues done', value: data.doneCount },
+    { label: 'Not done', value: data.issueCount - data.doneCount },
     { label: 'Added after start', value: data.issuesAddedAfterStart },
   ];
 

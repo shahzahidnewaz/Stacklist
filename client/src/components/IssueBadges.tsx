@@ -1,5 +1,5 @@
 import { Bug, CheckSquare, SquareCheckBig } from 'lucide-react';
-import { STATUS_LABELS, TYPE_LABELS, type IssueStatus, type IssueType } from '../api/types';
+import { PRIORITY_LABELS, STATUS_LABELS, TYPE_LABELS, type IssueStatus, type IssueType, type Priority } from '../api/types';
 import { Badge } from './ui/badge';
 
 const TYPE_COLOURS: Record<IssueType, string> = {
@@ -21,7 +21,7 @@ export function IssueTypeIcon({ type }: { type: IssueType }) {
 }
 
 const STATUS_CLASS: Record<IssueStatus, string> = {
-  TO_DO: 'bg-muted text-muted-foreground',
+  TODO: 'bg-muted text-muted-foreground',
   IN_PROGRESS: 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300',
   IN_REVIEW: 'bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-300',
   DONE: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300',
@@ -36,16 +36,15 @@ export function StatusLozenge({ status }: { status: IssueStatus }) {
 }
 
 const PRIORITY_CLASS: Record<string, string> = {
-  LOWEST: 'text-sky-600 dark:text-sky-400',
-  LOW: 'text-emerald-600 dark:text-emerald-400',
-  MEDIUM: 'text-amber-600 dark:text-amber-400',
+  CRITICAL: 'text-rose-600 dark:text-rose-400',
   HIGH: 'text-orange-600 dark:text-orange-400',
-  HIGHEST: 'text-rose-600 dark:text-rose-400',
+  MEDIUM: 'text-amber-600 dark:text-amber-400',
+  LOW: 'text-emerald-600 dark:text-emerald-400',
 };
 
-export function PriorityIcon({ priority }: { priority: string }) {
+export function PriorityIcon({ priority }: { priority: Priority }) {
   return (
-    <span title={priority} className="inline-flex shrink-0 items-center">
+    <span title={PRIORITY_LABELS[priority] ?? priority} className="inline-flex shrink-0 items-center">
       <svg
         viewBox="0 0 16 16"
         aria-hidden

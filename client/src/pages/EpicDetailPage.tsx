@@ -14,7 +14,7 @@ export function EpicDetailPage() {
   const { key, number } = useParams<{ key: string; number: string }>();
   const epicNumber = Number(number);
   const project = useProject(key);
-  const detail = useEpic(key, Number.isInteger(epicNumber) && epicNumber > 0 ? epicNumber : undefined);
+  const detail = useEpic(key, Number.isInteger(epicNumber) && epicNumber > 0 ? String(epicNumber) : undefined);
   const actions = useEpicActions(key ?? '');
 
   const [editing, setEditing] = useState(false);
@@ -64,7 +64,7 @@ export function EpicDetailPage() {
     if (!trimmed) return;
     setError(null);
     try {
-      await actions.update.mutateAsync({ epicKey: epic.key, name: trimmed });
+      await actions.update.mutateAsync({ number: epic.number, body: { name: trimmed } });
       setEditing(false);
     } catch (caught) {
       setError(

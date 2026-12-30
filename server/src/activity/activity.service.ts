@@ -1,30 +1,51 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import type { Prisma } from '@prisma/client';
+import { AccessService } from '../access/access.service';
 import { problems } from '../common/problem-details.exception';
 import { PrismaService } from '../prisma/prisma.module';
-import { ProjectsService } from '../projects/projects.service';
 import type { AuthenticatedUser } from '../auth/jwt-auth.guard';
+
+export interface ActivityInput {
+  projectId: bigint;
+  issueId?: bigint | null;
+  entityType: 'ISSUE' | 'SPRINT' | 'PROJECT' | 'EPIC';
+  entityId: bigint;
+  actorId: bigint;
+  action: string;
+  field?: string | null;
+  oldValue?: string | null;
+  newValue?: string | null;
+  createdAt?: Date;
+}
 
 @Injectable()
 export class ActivityService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly projects: ProjectsService,
+    private readonly access: AccessService,
   ) {}
 
-  async forIssue(issueKey: string, actor: AuthenticatedUser) {
-    const match = /^([A-Za-z]{2,10})-(\d+)$/.exec(issueKey.trim());
-    if (!match) throw problems.notFound(`No issue with the key ${issueKey}.`);
+  static entry(input: ActivityInput): Prisma.ActivityUncheckedCreateInput {
+    return {
+      projectId: input.projectId,
+      issueId: input.issueId ?? null,
+      entityType: input.entityType,
+      entityId: input.entityId,
+      actorId: input.actorId,
+      action: input.action,
+      field: input.field ?? null,
+      oldValue: input.oldValue ?? null,
+      newValue: input.newValue ?? null,
+      ...(input.createdAt ? { createdAt: input.createdAt } : {}),
+    };
+  }
 
-    const project = await this.projects.requireMembership(match[1].toUpperCase(), actor);
-    const issue = await this.prisma.issue.findUnique({
-      where: { projectId_number: { projectId: project.id, number: Number(match[2]) } },
-    });
-    if (!issue) throw problems.notFound(`No issue with the key ${issueKey}.`);
+  async forIssue(issueKey: string, actor: AuthenticatedUser) {
+    const { issueId } = await this.access.requireIssueProject(issueKey, actor);
 
     const rows = await this.prisma.activity.findMany({
-      where: { entityType: 'ISSUE', entityId: issue.id },
-      orderBy: { createdAt: 'asc' },
+      where: { issueId },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       include: { actor: { select: { id: true, fullName: true } } },
     });
 
@@ -32,11 +53,11 @@ export class ActivityService {
   }
 
   async forProject(projectKey: string, actor: AuthenticatedUser, limit = 100) {
-    const project = await this.projects.requireMembership(projectKey, actor);
+    const project = await this.access.requireMember(projectKey, actor);
 
     const rows = await this.prisma.activity.findMany({
       where: { projectId: project.id },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: Math.min(Math.max(limit, 1), 200),
       include: { actor: { select: { id: true, fullName: true } } },
     });
@@ -72,7 +93,3 @@ export class ActivityService {
     };
   }
 }
-
-export type ActivityWithActor = Prisma.ActivityGetPayload<{
-  include: { actor: { select: { id: true; fullName: true } } };
-}>;

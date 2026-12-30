@@ -1,25 +1,30 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import type { Prisma } from '@prisma/client';
+import { AccessService } from '../access/access.service';
+import { ActivityService } from '../activity/activity.service';
 import { problems } from '../common/problem-details.exception';
 import { PrismaService } from '../prisma/prisma.module';
-import { ProjectsService } from '../projects/projects.service';
+import { mentionedMessage, NotificationsService } from '../notifications/notifications.service';
+import { findMentions } from '../chat/chat-text';
 import type { AuthenticatedUser } from '../auth/jwt-auth.guard';
 
 const EDIT_WINDOW_MS = 15 * 60 * 1000;
+const MAX_BODY = 5000;
 
 @Injectable()
 export class CommentsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly projects: ProjectsService,
+    private readonly access: AccessService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async list(issueKey: string, actor: AuthenticatedUser) {
-    const issue = await this.resolveIssue(issueKey, actor);
+    const { issueId } = await this.access.requireIssueProject(issueKey, actor);
 
     const rows = await this.prisma.comment.findMany({
-      where: { issueId: issue.id },
-      orderBy: { createdAt: 'asc' },
+      where: { issueId },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       include: { author: { select: { id: true, fullName: true, email: true } } },
     });
 
@@ -27,15 +32,25 @@ export class CommentsService {
   }
 
   async create(issueKey: string, actor: AuthenticatedUser, body: string) {
-    const issue = await this.resolveIssue(issueKey, actor, 'COMMENT_CREATE');
+    const { project, issueId } = await this.access.requireIssueProject(issueKey, actor);
+    if (project.isArchived) throw problems.projectArchived();
 
-    const text = body?.trim() ?? '';
-    if (text.length === 0) {
-      throw problems.unprocessable('The comment body is required.', { field: 'body' });
-    }
-    if (text.length > 5000) {
-      throw problems.unprocessable('A comment may be at most 5000 characters.', { field: 'body' });
-    }
+    const text = this.requireBody(body);
+
+    const issue = await this.prisma.issue.findUniqueOrThrow({
+      where: { id: issueId },
+      select: { id: true, key: true, title: true },
+    });
+
+    const members = await this.prisma.projectMember.findMany({
+      where: { projectId: project.id },
+      select: { userId: true, user: { select: { fullName: true } } },
+    });
+
+    const mentioned = findMentions(
+      text,
+      members.map((row) => ({ id: row.userId, name: row.user.fullName })),
+    );
 
     const comment = await this.prisma.$transaction(async (tx) => {
       const created = await tx.comment.create({
@@ -44,15 +59,29 @@ export class CommentsService {
       });
 
       await tx.activity.create({
-        data: {
-          projectId: issue.projectId,
-          entityType: 'COMMENT',
-          entityId: created.id,
+        data: ActivityService.entry({
+          projectId: project.id,
+          issueId: issue.id,
+          entityType: 'ISSUE',
+          entityId: issue.id,
           actorId: actor.id,
           action: 'COMMENTED',
           newValue: text,
-        },
+        }),
       });
+
+      if (mentioned.length > 0) {
+        await this.notifications.notify(
+          tx,
+          ...mentioned.map((person) => ({
+            userId: person.id,
+            type: 'MENTIONED' as const,
+            issueId: issue.id,
+            actorId: actor.id,
+            message: mentionedMessage(issue.key, issue.title),
+          })),
+        );
+      }
 
       return created;
     });
@@ -60,25 +89,18 @@ export class CommentsService {
     return this.toResponse(comment);
   }
 
-
   async update(commentId: string, actor: AuthenticatedUser, body: string) {
     const comment = await this.requireComment(commentId, actor);
 
     if (comment.authorId !== actor.id) {
       throw problems.notAuthor('Only the author may edit this comment.');
     }
-
     if (Date.now() - comment.createdAt.getTime() > EDIT_WINDOW_MS) {
       throw problems.commentEditWindowExpired();
     }
 
-    const text = body?.trim() ?? '';
-    if (text.length === 0) {
-      throw problems.unprocessable('The comment body is required.', { field: 'body' });
-    }
-    if (text.length > 5000) {
-      throw problems.unprocessable('A comment may be at most 5000 characters.', { field: 'body' });
-    }
+    const text = this.requireBody(body);
+
     if (text === comment.body) {
       const unchanged = await this.prisma.comment.findUniqueOrThrow({
         where: { id: comment.id },
@@ -95,16 +117,17 @@ export class CommentsService {
       });
 
       await tx.activity.create({
-        data: {
+        data: ActivityService.entry({
           projectId: comment.issue.projectId,
-          entityType: 'COMMENT',
-          entityId: comment.id,
+          issueId: comment.issueId,
+          entityType: 'ISSUE',
+          entityId: comment.issueId,
           actorId: actor.id,
           action: 'COMMENT_EDITED',
           field: 'body',
           oldValue: comment.body,
           newValue: text,
-        },
+        }),
       });
 
       return result;
@@ -113,45 +136,31 @@ export class CommentsService {
     return this.toResponse(updated);
   }
 
-  private async resolveIssue(
-    issueKey: string,
-    actor: AuthenticatedUser,
-    permission?: 'COMMENT_CREATE',
-  ) {
-    const match = /^([A-Za-z]{2,10})-(\d+)$/.exec(issueKey.trim());
-    if (!match) throw problems.notFound(`No issue with the key ${issueKey}.`);
-
-    const projectKey = match[1].toUpperCase();
-    const project = permission
-      ? await this.projects.requirePermission(
-          projectKey,
-          actor,
-          permission,
-          'Your role does not allow commenting on issues.',
-        )
-      : await this.projects.requireMembership(projectKey, actor);
-
-    const issue = await this.prisma.issue.findUnique({
-      where: { projectId_number: { projectId: project.id, number: Number(match[2]) } },
-    });
-    if (!issue) throw problems.notFound(`No issue with the key ${issueKey}.`);
-
-    if (project.isArchived) throw problems.projectArchived();
-
-    return issue;
+  private requireBody(body: string): string {
+    const text = body?.trim() ?? '';
+    if (text.length === 0) {
+      throw problems.unprocessable('The comment body is required.', { field: 'body' });
+    }
+    if (text.length > MAX_BODY) {
+      throw problems.unprocessable(`A comment may be at most ${MAX_BODY} characters.`, {
+        field: 'body',
+      });
+    }
+    return text;
   }
 
   private async requireComment(commentId: string, actor: AuthenticatedUser) {
     if (!/^\d+$/.test(commentId)) throw problems.notFound('No comment with that id.');
-    const id = BigInt(commentId);
 
     const comment = await this.prisma.comment.findUnique({
-      where: { id },
-      include: { issue: { select: { projectId: true, project: { select: { key: true } } } } },
+      where: { id: BigInt(commentId) },
+      include: {
+        issue: { select: { id: true, projectId: true, project: { select: { key: true } } } },
+      },
     });
     if (!comment) throw problems.notFound('No comment with that id.');
 
-    await this.projects.requireMembership(comment.issue.project.key, actor);
+    await this.access.requireMember(comment.issue.project.key, actor);
     return comment;
   }
 

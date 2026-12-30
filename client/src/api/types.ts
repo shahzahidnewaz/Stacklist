@@ -1,8 +1,14 @@
 export type IssueType = 'STORY' | 'TASK' | 'BUG';
-export type IssueStatus = 'TO_DO' | 'IN_PROGRESS' | 'IN_REVIEW' | 'DONE';
-export type Priority = 'LOWEST' | 'LOW' | 'MEDIUM' | 'HIGH' | 'HIGHEST';
-export type Severity = 'MINOR' | 'MAJOR' | 'CRITICAL' | 'BLOCKER';
-export type SystemRole = 'ADMIN' | 'PROJECT_MANAGER' | 'TEAM_MEMBER';
+export type IssueStatus = 'TODO' | 'IN_PROGRESS' | 'IN_REVIEW' | 'DONE';
+export type Priority = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
+export type Severity = Priority;
+export type SystemRole = 'ADMIN' | 'PM' | 'MEMBER';
+export type ProjectRole = 'PM' | 'MEMBER';
+export type SprintStatus = 'PLANNED' | 'ACTIVE' | 'COMPLETED';
+export type LinkKind = 'BLOCKS' | 'RELATES' | 'DUPLICATES';
+export type RemovalReason = 'SPRINT_COMPLETED' | 'MOVED_TO_OTHER_SPRINT' | 'MANUAL';
+export type ProblemStatus = 'OPEN' | 'RESOLVED';
+export type FeedbackKind = 'IDEA' | 'PROBLEM' | 'THANKS';
 
 export interface User {
   id: string;
@@ -11,34 +17,15 @@ export interface User {
   role: SystemRole;
   isActive: boolean;
   mustResetPw: boolean;
+  hasAvatar: boolean;
 }
-
-export type Permission =
-  | 'PROJECT_BROWSE'
-  | 'PROJECT_EDIT'
-  | 'MEMBER_MANAGE'
-  | 'PERMISSION_MANAGE'
-  | 'ISSUE_CREATE'
-  | 'ISSUE_EDIT'
-  | 'ISSUE_ASSIGN'
-  | 'ISSUE_TRANSITION'
-  | 'ISSUE_VERIFY'
-  | 'ISSUE_REOPEN'
-  | 'ISSUE_RANK'
-  | 'ISSUE_LINK'
-  | 'COMMENT_CREATE'
-  | 'EPIC_MANAGE'
-  | 'SPRINT_MANAGE'
-  | 'REPORT_VIEW'
-  | 'DASHBOARD_VIEW';
 
 export interface ProjectMember {
   id: string;
   email: string;
   fullName: string;
-  role: string;
-  roleKey: string;
-  roleName: string;
+  role: SystemRole;
+  projectRole: ProjectRole;
   addedAt: string;
 }
 
@@ -50,51 +37,14 @@ export interface Project {
   objectives: string;
   startDate: string;
   endDate: string;
+  timezone: string;
   isArchived: boolean;
   nextIssueNumber: number;
+  organization: { id: string; name: string };
   manager: ProjectMember;
   members: ProjectMember[];
-  permissions: Permission[];
+  myRole: ProjectRole | null;
   createdAt: string;
-}
-
-export interface PermissionDescriptor {
-  key: Permission;
-  label: string;
-}
-
-export interface PermissionGroup {
-  label: string;
-  permissions: PermissionDescriptor[];
-}
-
-export interface RoleDefinition {
-  key: string;
-  name: string;
-  description: string;
-  permissions: Permission[];
-  isSystem: boolean;
-  memberCount: number;
-}
-
-export interface RoleCatalogue {
-  items: RoleDefinition[];
-  catalogue: PermissionDescriptor[];
-  groups: PermissionGroup[];
-}
-
-export interface SchemeRole {
-  key: string;
-  name: string;
-  permissions: Permission[];
-  customized: boolean;
-}
-
-export interface PermissionScheme {
-  roles: SchemeRole[];
-  mine: Permission[];
-  catalogue: PermissionDescriptor[];
-  groups: PermissionGroup[];
 }
 
 export interface BugDetails {
@@ -115,6 +65,7 @@ export interface Issue {
   id: string;
   key: string;
   projectKey: string;
+  projectName: string;
   number: number;
   type: IssueType;
   title: string;
@@ -122,13 +73,21 @@ export interface Issue {
   status: IssueStatus;
   priority: Priority;
   storyPoints: number | null;
+  estimateMinutes: number | null;
+  dueDate: string | null;
+  labels: string[];
   assignee: IssueUserRef | null;
   reporter: IssueUserRef;
-  backlogRank: string;
   version: number;
   sprint: { id: string; name: string } | null;
-  epic: { id: string; number: number; name: string } | null;
+  epic: { number: number; name: string } | null;
+  parentKey: string | null;
   bugDetails: BugDetails | null;
+  reviewNote: string | null;
+  reopenedAt: string | null;
+  sideColumn: string | null;
+  timerStartedAt: string | null;
+  timerLimitMinutes: number | null;
   createdAt: string;
   updatedAt: string;
   doneAt: string | null;
@@ -143,11 +102,13 @@ export interface Page<T> {
 }
 
 export const STATUS_LABELS: Record<IssueStatus, string> = {
-  TO_DO: 'To Do',
+  TODO: 'To Do',
   IN_PROGRESS: 'In Progress',
   IN_REVIEW: 'In Review',
   DONE: 'Done',
 };
+
+export const STATUS_ORDER: IssueStatus[] = ['TODO', 'IN_PROGRESS', 'IN_REVIEW', 'DONE'];
 
 export const TYPE_LABELS: Record<IssueType, string> = {
   STORY: 'Story',
@@ -156,71 +117,56 @@ export const TYPE_LABELS: Record<IssueType, string> = {
 };
 
 export const PRIORITY_LABELS: Record<Priority, string> = {
-  LOWEST: 'Lowest',
-  LOW: 'Low',
-  MEDIUM: 'Medium',
+  CRITICAL: 'Critical',
   HIGH: 'High',
-  HIGHEST: 'Highest',
+  MEDIUM: 'Medium',
+  LOW: 'Low',
 };
 
-export const ALLOWED_TRANSITIONS: Record<IssueStatus, IssueStatus[]> = {
-  TO_DO: ['IN_PROGRESS'],
-  IN_PROGRESS: ['TO_DO', 'IN_REVIEW'],
-  IN_REVIEW: ['IN_PROGRESS', 'DONE'],
-  DONE: ['IN_PROGRESS'],
+export const PRIORITY_ORDER: Priority[] = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'];
+
+export const LINK_LABELS: Record<LinkKind, string> = {
+  BLOCKS: 'blocks',
+  RELATES: 'relates to',
+  DUPLICATES: 'duplicates',
 };
 
-export const STORY_POINTS = [1, 2, 3, 5, 8, 13, 21];
+export const STORY_POINTS = [1, 2, 3, 5, 8, 13];
 
-export type SprintStatus = 'PLANNED' | 'ACTIVE' | 'CLOSED';
-
-export interface SprintIssueRef {
-  key: string;
-  title: string;
-  status: IssueStatus;
-  storyPoints: number | null;
+export interface SprintMembership {
+  addedAt: string;
   addedAfterStart: boolean;
+  removedAt: string | null;
+  removalReason: RemovalReason | null;
+  pointsAtStart: number | null;
 }
 
 export interface Sprint {
   id: string;
-  projectKey: string;
   name: string;
+  status: SprintStatus;
   goal: string;
+  retroWell: string;
+  retroImprove: string;
   startDate: string;
   endDate: string;
-  status: SprintStatus;
-  committedPoints: number | null;
-  completedPoints: number | null;
-  scopeAddedPoints: number;
+  dayCount: number;
+  epicId: string | null;
   issueCount: number;
+  doneCount: number;
+  totalPoints: number;
+  donePoints: number;
   unestimatedCount: number;
-  issues: SprintIssueRef[];
-  startedAt: string | null;
-  closedAt: string | null;
+  epic?: { number: number; name: string } | null;
 }
 
-export interface BoardCard {
-  id: string;
-  key: string;
-  status: IssueStatus;
-  title: string;
-  type: IssueType;
-  priority: Priority;
-  storyPoints: number | null;
-  assignee: { id: string; fullName: string } | null;
-  version: number;
+export interface SprintDetail extends Sprint {
+  issues: { membership: SprintMembership; issue: Issue }[];
 }
 
-export interface BoardColumn {
-  status: IssueStatus;
-  label: string;
-  cards: BoardCard[];
-}
-
-export interface Board {
-  sprint: Sprint | null;
-  columns: BoardColumn[];
+export interface SprintCompleteResult extends Sprint {
+  carriedCount: number;
+  nextSprint: { id: string; name: string; started: boolean };
 }
 
 export interface Comment {
@@ -245,10 +191,147 @@ export interface ActivityEntry {
 }
 
 export interface IssueLink {
-  storyKey: string;
+  id: string;
+  kind: LinkKind;
+  direction: 'outbound' | 'inbound';
+  key: string;
   title: string;
   status: IssueStatus;
+  deleted: boolean;
   createdAt: string;
+}
+
+export interface ChecklistItem {
+  id: string;
+  text: string;
+  done: boolean;
+  position: number;
+  createdAt: string;
+}
+
+export interface Attachment {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  createdAt: string;
+  uploader: { id: string; fullName: string };
+}
+
+export interface TimeLog {
+  id: string;
+  minutes: number;
+  spentOn: string;
+  note: string;
+  createdAt: string;
+  user: { id: string; fullName: string };
+}
+
+export interface ChatMessage {
+  id: string;
+  body: string;
+  author: { id: string; name: string };
+  mentionIds: string[];
+  createdAt: string;
+  edited: boolean;
+}
+
+export interface ChatThread extends ChatMessage {
+  replies: ChatMessage[];
+}
+
+export interface Notification {
+  id: string;
+  type: string;
+  message: string;
+  actorName: string | null;
+  issueKey: string | null;
+  link: string | null;
+  projectKey: string | null;
+  read: boolean;
+  createdAt: string;
+}
+
+export interface Problem {
+  id: string;
+  title: string;
+  details: string;
+  status: ProblemStatus;
+  resolution: string;
+  createdAt: string;
+  resolvedAt: string | null;
+  reporter: { id: string; fullName: string; email: string };
+  assignee: { id: string; fullName: string; email: string };
+  issueKey: string | null;
+}
+
+export interface Feedback {
+  id: string;
+  kind: FeedbackKind;
+  body: string;
+  createdAt: string;
+  author: { id: string; fullName: string };
+}
+
+export interface Organization {
+  id: string;
+  name: string;
+  memberCount: number;
+  createdAt: string;
+  projects: {
+    id: string;
+    key: string;
+    name: string;
+    description: string;
+    isArchived: boolean;
+    myRole: ProjectRole;
+    isManager: boolean;
+  }[];
+}
+
+export interface OrganizationDetail {
+  id: string;
+  name: string;
+  createdAt: string;
+  people: {
+    id: string;
+    email: string;
+    fullName: string;
+    systemRole: SystemRole;
+    orgRole: 'OWNER' | 'MEMBER';
+    joinedAt: string;
+  }[];
+  projects: Organization['projects'];
+  invitations: {
+    id: string;
+    projectKey: string;
+    projectName: string;
+    role: ProjectRole;
+    needsApproval: boolean;
+    createdAt: string;
+    person: { id: string; email: string; fullName: string };
+  }[];
+}
+
+export interface Invitation {
+  id: string;
+  projectKey: string;
+  projectName: string;
+  organizationId: string;
+  organizationName: string;
+  invitedBy: string;
+  role: ProjectRole;
+  needsApproval: boolean;
+  createdAt: string;
+}
+
+export interface ProjectInvitation {
+  id: string;
+  role: ProjectRole;
+  needsApproval: boolean;
+  createdAt: string;
+  invitedBy: string;
+  person: { id: string; email: string; fullName: string };
 }
 
 export interface BurndownPoint {
@@ -280,56 +363,115 @@ export interface SprintReport {
     status: SprintStatus;
     startDate: string;
     endDate: string;
-    closedAt: string | null;
+    completedAt: string | null;
+    retroWell: string;
+    retroImprove: string;
   };
-  committedPoints: number;
-  completedPoints: number;
+  issueCount: number;
+  doneCount: number;
+  totalPoints: number;
+  donePoints: number;
+  unestimatedCount: number;
   completionPercent: number;
-  issuesCompleted: number;
-  issuesNotCompleted: number;
   issuesAddedAfterStart: number;
-  pointsAddedAfterStart: number;
-  totalIssues: number;
+  carriedOut: number;
 }
 
-export interface WorkloadRow {
-  user: { id: string; fullName: string; email: string };
-  openIssues: number;
-  openPoints: number;
-  byStatus: Record<string, number>;
+export interface StatTile {
+  label: string;
+  value: number;
+  hint: string;
+}
+
+export interface ProjectSummary {
+  stats: StatTile[];
+  byStatus: { label: IssueStatus; count: number }[];
+  activeSprint: {
+    id: string;
+    name: string;
+    goal: string;
+    startDate: string;
+    endDate: string;
+    totalPoints: number;
+    donePoints: number;
+    percent: number;
+    issueCount: number;
+  } | null;
+  waitingForReview: {
+    key: string;
+    title: string;
+    status: IssueStatus;
+    priority: Priority;
+    storyPoints: number | null;
+    reviewNote: string | null;
+    updatedAt: string;
+    assigneeName: string | null;
+  }[];
+}
+
+export interface MyWork {
+  stats: StatTile[];
+  overdue: WorkItem[];
+  active: WorkItem[];
+  todo: WorkItem[];
+}
+
+export interface WorkItem {
+  key: string;
+  title: string;
+  type: IssueType;
+  status: IssueStatus;
+  priority: Priority;
+  storyPoints: number | null;
+  dueDate: string | null;
+  projectKey: string;
+  projectName: string;
+  sprint: { id: string; name: string } | null;
+  epic: { number: number; name: string } | null;
+}
+
+export interface OverviewRow {
+  id: string;
+  name: string;
+  todo: number;
+  inProgress: number;
+  inReview: number;
+  done: number;
+  total: number;
+  open: number;
+  donePercent: number;
+  doneThisWeek: number;
 }
 
 export interface Dashboard {
   filters: { project: string | null; sprint: string | null; member: string | null; type: string | null };
-  activeProjects: { key: string; name: string }[];
-  issuesByProject: { key: string; name: string; count: number }[];
-  issuesByType: Record<string, number>;
-  issuesByPriority: Record<string, number>;
-  issuesByStatus: Record<string, number>;
-  activeSprintProgress: {
-    sprintId: string;
-    name: string;
-    committedPoints: number;
-    totalPoints: number;
-    completedPoints: number;
-    remainingPoints: number;
-    issueCount: number;
-  }[];
-  completedPoints: number;
-  remainingPoints: number;
-  bugsBySeverity: Record<string, number>;
-  bugsByStatus: Record<string, number>;
+  projects: { key: string; name: string; isArchived: boolean }[];
+  totals: {
+    issues: number;
+    openIssues: number;
+    completedThisWeek: number;
+    createdThisWeek: number;
+    unassigned: number;
+  };
+  byType: { label: IssueType; count: number }[];
+  byStatus: { label: IssueStatus; count: number }[];
+  byPriority: { label: Priority; count: number }[];
+  activeSprints: { id: string; name: string; issueCount: number; doneCount: number; percent: number }[];
   sprintHistory: {
-    sprintId: string;
+    id: string;
     name: string;
     startDate: string;
     endDate: string;
-    committedPoints: number;
-    completedPoints: number;
-    completionPercent: number;
+    issueCount: number;
+    doneCount: number;
+    percent: number;
   }[];
-  workload: { members: WorkloadRow[]; unassigned: { openIssues: number; openPoints: number } };
-  totals: { issues: number; bugs: number; openIssues: number };
+  overview: OverviewRow[];
+}
+
+export interface TeamReport {
+  rows: OverviewRow[];
+  totals: { issues: number; open: number; unestimated: number };
 }
 
 export interface Epic {
@@ -361,4 +503,14 @@ export interface EpicDetail extends Epic {
     assignee: IssueUserRef | null;
     sprint: { id: string; name: string } | null;
   }[];
+}
+
+export interface BoardConfig {
+  config: {
+    swimlane?: 'none' | 'assignee' | 'epic' | 'priority';
+    filters?: { assignee?: string; unassigned?: boolean; type?: IssueType[] };
+    sidePanels?: { id: string; title: string }[];
+  };
+  myRole: ProjectRole | null;
+  isArchived: boolean;
 }

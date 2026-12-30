@@ -1,142 +1,87 @@
 import { Injectable } from '@nestjs/common';
-import { IssueStatus, Prisma } from '@prisma/client';
+import type { IssueStatus, Prisma } from '@prisma/client';
+import { AccessService, type ProjectAccess } from '../access/access.service';
+import { ActivityService } from '../activity/activity.service';
 import { problems } from '../common/problem-details.exception';
 import { PrismaService } from '../prisma/prisma.module';
-import { ProjectsService } from '../projects/projects.service';
+import {
+  assignedMessage,
+  NotificationsService,
+  returnedMessage,
+  reviewMessage,
+} from '../notifications/notifications.service';
+import { DEFAULT_TIMER_LIMIT_MINUTES, elapsedMinutes } from '../time/time.service';
 import type { AuthenticatedUser } from '../auth/jwt-auth.guard';
 import type {
   CreateIssueDto,
+  CreateLinkDto,
+  MoveIssueDto,
   RankIssueDto,
   SearchIssuesQueryDto,
+  StartTimerDto,
+  TransitionIssueDto,
   UpdateIssueDto,
 } from './dto/issue.dto';
 import {
-  buildIssueListQuery,
-  toIssueResponse,
-  type IssueListRow,
+  ALLOWED_POINTS,
+  buildIssueWhere,
+  ISSUE_INCLUDE,
+  type IssueWithRelations,
 } from './issue-list.query';
 
-const ALLOWED_POINTS = [1, 2, 3, 5, 8, 13, 21];
 const RANK_GAP = 1000;
-
-const TRANSITIONS: Record<IssueStatus, IssueStatus[]> = {
-  TO_DO: [IssueStatus.IN_PROGRESS],
-  IN_PROGRESS: [IssueStatus.TO_DO, IssueStatus.IN_REVIEW],
-  IN_REVIEW: [IssueStatus.IN_PROGRESS, IssueStatus.DONE],
-  DONE: [IssueStatus.IN_PROGRESS],
-};
-
-type ProjectWithMembers = Awaited<ReturnType<ProjectsService['requireMembership']>>;
 
 @Injectable()
 export class IssuesService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly projects: ProjectsService,
+    private readonly access: AccessService,
+    private readonly notifications: NotificationsService,
   ) {}
 
+  async search(actor: AuthenticatedUser, query: SearchIssuesQueryDto) {
+    let projectId: bigint | undefined;
+    let projectIds: bigint[] | undefined;
 
-  async create(projectKey: string, actor: AuthenticatedUser, dto: CreateIssueDto) {
-    const project = await this.projects.requirePermission(
-      projectKey,
-      actor,
-      'ISSUE_CREATE',
-      'Your role does not allow creating issues.',
-    );
-
-    if (project.isArchived) throw problems.projectArchived();
-
-    const title = dto.title?.trim() ?? '';
-    if (title.length === 0) {
-      throw problems.unprocessable('The title is required.', {
-        field: 'title',
-        errors: { title: 'must not be blank' },
+    if (query.project) {
+      projectId = (await this.access.requireMember(query.project, actor)).id;
+    } else {
+      const memberships = await this.prisma.projectMember.findMany({
+        where: { userId: actor.id },
+        select: { projectId: true },
       });
+      projectIds = memberships.map((row) => row.projectId);
     }
 
-    if (dto.type === 'BUG' && !dto.bugDetails) {
-      throw problems.unprocessable('A bug requires environment, steps, expected, actual and severity.', {
-        field: 'bugDetails',
-        errors: { bugDetails: 'is required when type is BUG' },
-      });
-    }
-
-    const assigneeId = await this.resolveAssignee(project, dto.assigneeId, actor);
-    this.assertPoints(dto.storyPoints);
-
-    const issue = await this.prisma.$transaction(async (tx) => {
-      const rows = await tx.$queryRaw<{ next_issue_number: number }[]>`
-        UPDATE projects
-        SET next_issue_number = next_issue_number + 1
-        WHERE id = ${project.id}
-        RETURNING next_issue_number - 1 AS next_issue_number
-      `;
-      const number = Number(rows[0].next_issue_number);
-
-      const created = await tx.issue.create({
-        data: {
-          projectId: project.id,
-          number,
-          type: dto.type,
-          title,
-          description: dto.description?.trim() ?? '',
-          priority: dto.priority ?? 'MEDIUM',
-          storyPoints: dto.storyPoints ?? null,
-          assigneeId,
-          reporterId: actor.id,
-          backlogRank: new Prisma.Decimal(number * RANK_GAP),
-        },
-      });
-
-      if (dto.bugDetails) {
-        await tx.bugDetails.create({
-          data: { issueId: created.id, ...this.bugDetailsData(dto.bugDetails) },
-        });
-      }
-
-      await tx.activity.create({
-        data: {
-          projectId: project.id,
-          entityType: 'ISSUE',
-          entityId: created.id,
-          actorId: actor.id,
-          action: 'CREATED',
-        },
-      });
-
-      return created;
+    const where = buildIssueWhere({
+      projectId,
+      projectIds,
+      q: query.q,
+      type: query.type,
+      status: query.status,
+      priority: query.priority,
+      assigneeId: query.assignee ? this.parseId(query.assignee) : undefined,
+      unassigned: query.unassigned,
+      epicId: query.epic !== undefined ? await this.epicIdFor(query.epic, projectId) : undefined,
+      noEpic: query.noEpic,
+      sprintId: query.sprint ? this.parseId(query.sprint) : undefined,
+      backlog: query.backlog,
+      overdue: query.overdue,
     });
 
-    return this.load(project.key, issue.number, actor);
-  }
-
-
-  async detail(key: string, actor: AuthenticatedUser) {
-    const { projectKey, number } = this.parseKey(key);
-    return this.load(projectKey, number, actor);
-  }
-
-  async search(actor: AuthenticatedUser, query: SearchIssuesQueryDto) {
-    const search = query.q?.trim();
-    const { rowsSql, params } = buildIssueListQuery(
-      {
-        userId: actor.id,
-        projectKey: query.project?.trim().toUpperCase(),
-        types: query.type,
-        statuses: query.status,
-        priorities: query.priority,
-        assigneeId: query.assignee ? this.parseId(query.assignee, 'assignee') : undefined,
-        unassigned: query.unassigned,
-        search,
-      },
-      { page: query.page, size: query.size, orderBy: search ? 'key' : 'backlog' },
-    );
-
-    const rows = await this.prisma.$queryRawUnsafe<IssueListRow[]>(rowsSql, ...params);
-    const total = Number(rows[0]?.total_count ?? 0);
+    const [rows, total] = await this.prisma.$transaction([
+      this.prisma.issue.findMany({
+        where,
+        orderBy: [{ rank: 'asc' }, { createdAt: 'desc' }, { id: 'asc' }],
+        skip: (query.page - 1) * query.size,
+        take: query.size,
+        include: ISSUE_INCLUDE,
+      }),
+      this.prisma.issue.count({ where }),
+    ]);
 
     return {
-      items: rows.map(toIssueResponse),
+      items: rows.map((row) => this.toResponse(row)),
       page: query.page,
       size: query.size,
       total,
@@ -144,426 +89,775 @@ export class IssuesService {
     };
   }
 
-  async backlog(projectKey: string, actor: AuthenticatedUser, page: number, size: number) {
-    await this.projects.requireMembership(projectKey, actor);
+  async backlog(projectKey: string, actor: AuthenticatedUser, query: SearchIssuesQueryDto) {
+    const project = await this.access.requireMember(projectKey, actor);
 
-    const { rowsSql, params } = buildIssueListQuery(
-      {
-        userId: actor.id,
-        projectKey: projectKey.trim().toUpperCase(),
-        excludeSprintMembers: true,
-      },
-      { page, size, orderBy: 'backlog' },
-    );
+    const where = buildIssueWhere({
+      projectId: project.id,
+      backlog: true,
+      q: query.q,
+      type: query.type,
+      status: query.status,
+      priority: query.priority,
+      epicId: query.epic !== undefined ? await this.epicIdFor(query.epic, project.id) : undefined,
+      noEpic: query.noEpic,
+    });
 
-    const rows = await this.prisma.$queryRawUnsafe<IssueListRow[]>(rowsSql, ...params);
-    const total = Number(rows[0]?.total_count ?? 0);
+    const [rows, total] = await this.prisma.$transaction([
+      this.prisma.issue.findMany({
+        where,
+        orderBy: [{ rank: 'asc' }, { createdAt: 'desc' }, { id: 'asc' }],
+        skip: (query.page - 1) * query.size,
+        take: query.size,
+        include: ISSUE_INCLUDE,
+      }),
+      this.prisma.issue.count({ where }),
+    ]);
 
     return {
-      items: rows.map(toIssueResponse),
-      page,
-      size,
+      items: rows.map((row) => this.toResponse(row)),
+      page: query.page,
+      size: query.size,
       total,
-      totalPages: Math.max(1, Math.ceil(total / size)),
+      totalPages: Math.max(1, Math.ceil(total / query.size)),
     };
   }
 
+  async detail(issueKey: string, actor: AuthenticatedUser) {
+    const { issueId } = await this.access.requireIssueProject(issueKey, actor);
+    const row = await this.prisma.issue.findUniqueOrThrow({
+      where: { id: issueId },
+      include: ISSUE_INCLUDE,
+    });
+    return this.toResponse(row);
+  }
 
-  async update(key: string, actor: AuthenticatedUser, dto: UpdateIssueDto, ifMatch: string | undefined) {
-    const { projectKey, number } = this.parseKey(key);
-    const project = await this.projects.requirePermission(
-      projectKey,
-      actor,
-      'ISSUE_EDIT',
-      'Your role does not allow editing issues.',
-    );
-    const issue = await this.requireIssue(project, number);
+  async create(projectKey: string, actor: AuthenticatedUser, dto: CreateIssueDto) {
+    const project = await this.access.requireMember(projectKey, actor);
+    this.assertWritable(project);
 
-    if (project.isArchived) throw problems.projectArchived();
+    const assigneeId = dto.assigneeId ? this.parseId(dto.assigneeId) : null;
+    const epicId = dto.epicNumber !== undefined ? await this.requireEpic(project.id, dto.epicNumber) : null;
+    const parentId = dto.parentKey ? await this.resolveProjectIssue(project.id, dto.parentKey) : null;
 
-    if (ifMatch === undefined || ifMatch.trim() === '') throw problems.preconditionRequired();
-    const expected = Number(ifMatch.replace(/"/g, '').trim());
-    if (!Number.isInteger(expected)) {
-      throw problems.preconditionRequired('The If-Match header must contain the issue version.');
+    if (dto.storyPoints !== undefined && !ALLOWED_POINTS.includes(dto.storyPoints)) {
+      throw problems.invalidPoints(dto.storyPoints);
     }
+
+    return this.prisma.$transaction(async (tx) => {
+      const bumped = await tx.project.update({
+        where: { id: project.id },
+        data: { nextIssueNumber: { increment: 1 } },
+        select: { key: true, nextIssueNumber: true },
+      });
+
+      const number = bumped.nextIssueNumber - 1;
+
+      if (assigneeId) await this.requireAssigneeIsMember(tx, project.id, assigneeId);
+
+      const lowest = await tx.issue.aggregate({
+        where: { projectId: project.id, deletedAt: null, sprintId: null },
+        _max: { rank: true },
+      });
+      const rank = (lowest._max.rank ?? 0) + RANK_GAP;
+
+      const created = await tx.issue.create({
+        data: {
+          projectId: project.id,
+          number,
+          key: `${bumped.key}-${number}`,
+          rank,
+          type: dto.type,
+          title: dto.title.trim(),
+          description: dto.description?.trim() ?? '',
+          priority: dto.priority ?? 'MEDIUM',
+          storyPoints: dto.storyPoints ?? null,
+          estimateMinutes: dto.estimateMinutes ?? null,
+          dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
+          labels: dto.labels ?? [],
+          assigneeId,
+          reporterId: actor.id,
+          epicId,
+          parentId,
+        },
+      });
+
+      if (dto.bugDetails && dto.type === 'BUG') {
+        await tx.bugDetails.create({
+          data: {
+            issueId: created.id,
+            environment: dto.bugDetails.environment.trim(),
+            stepsToReproduce: dto.bugDetails.stepsToReproduce.trim(),
+            expectedResult: dto.bugDetails.expectedResult.trim(),
+            actualResult: dto.bugDetails.actualResult.trim(),
+            severity: dto.bugDetails.severity,
+          },
+        });
+      }
+
+      await tx.activity.createMany({
+        data: [
+          ActivityService.entry({
+            projectId: project.id,
+            issueId: created.id,
+            entityType: 'ISSUE',
+            entityId: created.id,
+            actorId: actor.id,
+            action: 'CREATED',
+            newValue: created.key,
+          }),
+          ...(assigneeId
+            ? [
+                ActivityService.entry({
+                  projectId: project.id,
+                  issueId: created.id,
+                  entityType: 'ISSUE',
+                  entityId: created.id,
+                  actorId: actor.id,
+                  action: 'ASSIGNEE_CHANGED',
+                  field: 'assigneeId',
+                  newValue: assigneeId.toString(),
+                }),
+              ]
+            : []),
+        ],
+      });
+
+      if (assigneeId) {
+        await this.notifications.notify(tx, {
+          userId: assigneeId,
+          type: 'ASSIGNED',
+          issueId: created.id,
+          actorId: actor.id,
+          message: assignedMessage(created.key, created.title),
+        });
+      }
+
+      const reloaded = await tx.issue.findUniqueOrThrow({
+        where: { id: created.id },
+        include: ISSUE_INCLUDE,
+      });
+      return this.toResponse(reloaded);
+    });
+  }
+
+  async update(
+    issueKey: string,
+    actor: AuthenticatedUser,
+    dto: UpdateIssueDto,
+    ifMatch: string | undefined,
+  ) {
+    const { project, issueId } = await this.access.requireIssueProject(issueKey, actor);
+    this.assertWritable(project);
+
+    const issue = await this.prisma.issue.findUniqueOrThrow({
+      where: { id: issueId },
+      include: ISSUE_INCLUDE,
+    });
+
+    const version = this.requireVersion(ifMatch, issue.version);
 
     if (dto.type !== undefined && dto.type !== issue.type) {
       throw problems.fieldImmutable('type');
     }
-
-    const changes: Prisma.IssueUncheckedUpdateInput = {};
-    const activity: Prisma.ActivityCreateManyInput[] = [];
-
-    if (dto.title !== undefined) {
-      const title = dto.title.trim();
-      if (title.length === 0) {
-        throw problems.unprocessable('The title is required.', { field: 'title' });
-      }
-      if (title !== issue.title) {
-        changes.title = title;
-        activity.push(this.change(project, issue.id, actor, 'title', issue.title, title));
-      }
+    if (dto.storyPoints !== undefined && dto.storyPoints !== null && !ALLOWED_POINTS.includes(dto.storyPoints)) {
+      throw problems.invalidPoints(dto.storyPoints);
+    }
+    if (dto.bugDetails && issue.type !== 'BUG') {
+      throw problems.unprocessable('Only a bug has bug details.', { field: 'bugDetails' });
     }
 
-    if (dto.description !== undefined && dto.description.trim() !== issue.description) {
-      changes.description = dto.description.trim();
-      activity.push(this.change(project, issue.id, actor, 'description', issue.description, dto.description.trim()));
-    }
+    return this.prisma.$transaction(async (tx) => {
+      const changes: Prisma.ActivityUncheckedCreateInput[] = [];
+      const record = (field: string, before: unknown, after: unknown) => {
+        const oldText = this.text(before);
+        const newText = this.text(after);
+        if (after === undefined || oldText === newText) return;
 
-    if (dto.priority !== undefined && dto.priority !== issue.priority) {
-      changes.priority = dto.priority;
-      activity.push(this.change(project, issue.id, actor, 'priority', issue.priority, dto.priority));
-    }
+        const action =
+          field === 'priority'
+            ? 'PRIORITY_CHANGED'
+            : field === 'storyPoints'
+              ? 'POINTS_CHANGED'
+              : field === 'assigneeId'
+                ? 'ASSIGNEE_CHANGED'
+                : 'EDITED';
 
-    if (dto.storyPoints !== undefined && dto.storyPoints !== issue.storyPoints) {
-      if (dto.storyPoints !== null) this.assertPoints(dto.storyPoints);
-      changes.storyPoints = dto.storyPoints;
-      activity.push(
-        this.change(project, issue.id, actor, 'story_points', String(issue.storyPoints), String(dto.storyPoints)),
-      );
-    }
-
-    if (dto.assigneeId !== undefined) {
-      const next = dto.assigneeId === null ? null : await this.resolveAssignee(project, dto.assigneeId, actor);
-      if (next !== issue.assigneeId) {
-        changes.assigneeId = next;
-        activity.push(
-          this.change(project, issue.id, actor, 'assignee', String(issue.assigneeId), String(next)),
+        changes.push(
+          ActivityService.entry({
+            projectId: project.id,
+            issueId: issue.id,
+            entityType: 'ISSUE',
+            entityId: issue.id,
+            actorId: actor.id,
+            action,
+            field,
+            oldValue: oldText,
+            newValue: newText,
+          }),
         );
+      };
+
+      record('title', issue.title, dto.title?.trim());
+      record('description', issue.description, dto.description?.trim());
+      record('priority', issue.priority, dto.priority);
+      record('storyPoints', issue.storyPoints, dto.storyPoints);
+      record('estimateMinutes', issue.estimateMinutes, dto.estimateMinutes);
+      record('labels', issue.labels.join(', '), dto.labels?.join(', '));
+      record('dueDate', issue.dueDate?.toISOString().slice(0, 10) ?? null, dto.dueDate);
+      record('reviewNote', issue.reviewNote, dto.reviewNote);
+      record('sideColumn', issue.sideColumn, dto.sideColumn);
+
+      const data: Prisma.IssueUncheckedUpdateInput = { version: { increment: 1 } };
+      let assigneeChangedTo: bigint | null | undefined;
+
+      if (dto.title !== undefined) data.title = dto.title.trim();
+      if (dto.description !== undefined) data.description = dto.description.trim();
+      if (dto.priority !== undefined) data.priority = dto.priority;
+      if (dto.storyPoints !== undefined) data.storyPoints = dto.storyPoints;
+      if (dto.estimateMinutes !== undefined) data.estimateMinutes = dto.estimateMinutes;
+      if (dto.labels !== undefined) data.labels = dto.labels;
+      if (dto.dueDate !== undefined) data.dueDate = dto.dueDate ? new Date(dto.dueDate) : null;
+      if (dto.reviewNote !== undefined) data.reviewNote = dto.reviewNote;
+      if (dto.sideColumn !== undefined) data.sideColumn = dto.sideColumn;
+
+      if (dto.assigneeId !== undefined) {
+        const target = dto.assigneeId === null ? null : this.parseId(dto.assigneeId);
+        if (target !== issue.assigneeId) {
+          if (target) await this.requireAssigneeIsMember(tx, project.id, target);
+          data.assigneeId = target;
+          assigneeChangedTo = target;
+          record('assigneeId', issue.assigneeId, target);
+        }
       }
-    }
 
-    if (dto.status !== undefined && dto.status !== issue.status) {
-      await this.assertTransition(issue.status, dto.status, actor, project);
-      changes.status = dto.status;
-      changes.doneAt = dto.status === IssueStatus.DONE ? new Date() : null;
-      activity.push(this.change(project, issue.id, actor, 'status', issue.status, dto.status));
-    }
+      if (dto.epicNumber !== undefined) {
+        const epicId = dto.epicNumber === null ? null : await this.requireEpic(project.id, dto.epicNumber);
+        if (epicId !== issue.epicId) {
+          data.epicId = epicId;
+          record('epicId', issue.epic?.number ?? null, dto.epicNumber);
+        }
+      }
 
-    const now = new Date();
-    changes.updatedAt = now;
+      if (changes.length === 0) return this.toResponse(issue);
 
-    const updated = await this.prisma.$transaction(async (tx) => {
-      const result = await tx.issue.updateMany({
-        where: { id: issue.id, version: expected },
-        data: { ...changes, version: { increment: 1 } },
+      const updated = await tx.issue.updateMany({
+        where: { id: issue.id, version },
+        data,
       });
+      if (updated.count === 0) throw problems.versionConflict(this.toResponse(issue), changes.map((c) => c.field ?? ''));
 
-      if (result.count === 0) {
-        const current = await tx.issue.findUniqueOrThrow({
-          where: { id: issue.id },
-          include: this.include(),
-        });
-
-        const currentValues: Record<string, unknown> = {
-          title: current.title,
-          description: current.description,
-          status: current.status,
-          priority: current.priority,
-          storyPoints: current.storyPoints,
-          assigneeId: current.assigneeId?.toString() ?? null,
-        };
-        const changedSince = Object.entries(currentValues)
-          .filter(([field, value]) => {
-            const requested = (dto as Record<string, unknown>)[field];
-            return requested !== undefined && requested !== value;
-          })
-          .map(([field]) => field);
-
-        throw problems.versionConflict(this.toResponse(current), changedSince);
-      }
-
-      if (dto.bugDetails) {
-        await tx.bugDetails.upsert({
+      if (dto.bugDetails && issue.bugDetails) {
+        await tx.bugDetails.update({
           where: { issueId: issue.id },
-          create: { issueId: issue.id, ...this.bugDetailsData(dto.bugDetails) },
-          update: this.bugDetailsData(dto.bugDetails),
+          data: {
+            environment: dto.bugDetails.environment.trim(),
+            stepsToReproduce: dto.bugDetails.stepsToReproduce.trim(),
+            expectedResult: dto.bugDetails.expectedResult.trim(),
+            actualResult: dto.bugDetails.actualResult.trim(),
+            severity: dto.bugDetails.severity,
+          },
+        });
+        record('bug.severity', issue.bugDetails.severity, dto.bugDetails.severity);
+      }
+
+      if (changes.length > 0) await tx.activity.createMany({ data: changes });
+
+      if (assigneeChangedTo) {
+        await this.notifications.notify(tx, {
+          userId: assigneeChangedTo,
+          type: 'ASSIGNED',
+          issueId: issue.id,
+          actorId: actor.id,
+          message: assignedMessage(issue.key, issue.title),
         });
       }
 
-      if (activity.length > 0) {
-        await tx.activity.createMany({ data: activity });
-      }
+      const reloaded = await tx.issue.findUniqueOrThrow({
+        where: { id: issue.id },
+        include: ISSUE_INCLUDE,
+      });
+      return this.toResponse(reloaded);
+    });
+  }
 
-      return tx.issue.findUniqueOrThrow({ where: { id: issue.id }, include: this.include() });
+  async transition(
+    issueKey: string,
+    actor: AuthenticatedUser,
+    dto: TransitionIssueDto,
+    ifMatch: string | undefined,
+  ) {
+    const { project, issueId } = await this.access.requireIssueProject(issueKey, actor);
+    this.assertWritable(project);
+
+    const issue = await this.prisma.issue.findUniqueOrThrow({
+      where: { id: issueId },
+      include: ISSUE_INCLUDE,
     });
 
+    const version = this.requireVersion(ifMatch, issue.version);
+    const to = dto.to;
+
+    if (to === issue.status) return this.toResponse(issue);
+
+    const sendingBack = issue.status === 'IN_REVIEW' && to === 'IN_PROGRESS';
+
+    return this.prisma.$transaction(async (tx) => {
+      const now = new Date();
+      const data: Prisma.IssueUncheckedUpdateInput = {
+        status: to,
+        version: { increment: 1 },
+        sideColumn: null,
+        reviewNote: sendingBack ? (dto.reviewNote?.trim() || null) : null,
+        doneAt: to === 'DONE' ? now : null,
+      };
+
+      if (issue.status === 'DONE') {
+        data.reopenedAt = now;
+        const sprint = issue.sprintId
+          ? await tx.sprint.findUnique({ where: { id: issue.sprintId }, select: { status: true } })
+          : null;
+        if (sprint?.status === 'COMPLETED') data.sprintId = null;
+      }
+      if (to === 'DONE') data.reopenedAt = null;
+
+      if (issue.timerStartedAt) {
+        data.timerStartedAt = null;
+        data.timerLimitMinutes = null;
+        await tx.timeLog.create({
+          data: {
+            issueId: issue.id,
+            userId: issue.assigneeId ?? actor.id,
+            minutes: elapsedMinutes(issue.timerStartedAt, now, issue.timerLimitMinutes),
+            spentOn: new Date(now.toISOString().slice(0, 10)),
+            note: 'Work timer',
+          },
+        });
+      }
+
+      const updated = await tx.issue.updateMany({
+        where: { id: issue.id, version },
+        data,
+      });
+      if (updated.count === 0) {
+        throw problems.versionConflict(this.toResponse(issue), ['status']);
+      }
+
+      await tx.activity.create({
+        data: ActivityService.entry({
+          projectId: project.id,
+          issueId: issue.id,
+          entityType: 'ISSUE',
+          entityId: issue.id,
+          actorId: actor.id,
+          action: 'STATUS_CHANGED',
+          field: 'status',
+          oldValue: issue.status,
+          newValue: to,
+        }),
+      });
+
+      if (sendingBack) {
+        await tx.comment.create({
+          data: {
+            issueId: issue.id,
+            authorId: actor.id,
+            body: dto.reviewNote?.trim()
+              ? `Sent back from review: ${dto.reviewNote.trim()}`
+              : 'Sent back from review',
+          },
+        });
+        if (issue.assigneeId) {
+          await this.notifications.notify(tx, {
+            userId: issue.assigneeId,
+            type: 'REVIEW_RETURNED',
+            issueId: issue.id,
+            actorId: actor.id,
+            message: returnedMessage(issue.key, issue.title),
+          });
+        }
+      }
+
+      if (to === 'IN_REVIEW') {
+        const managers = await tx.projectMember.findMany({
+          where: { projectId: project.id, role: 'PM' },
+          select: { userId: true },
+        });
+        await this.notifications.notify(
+          tx,
+          ...managers.map((manager) => ({
+            userId: manager.userId,
+            type: 'REVIEW_REQUESTED' as const,
+            issueId: issue.id,
+            actorId: actor.id,
+            message: reviewMessage(issue.key, issue.title),
+          })),
+        );
+      }
+
+      const reloaded = await tx.issue.findUniqueOrThrow({
+        where: { id: issue.id },
+        include: ISSUE_INCLUDE,
+      });
+      return this.toResponse(reloaded);
+    });
+  }
+
+  async startTimer(issueKey: string, actor: AuthenticatedUser, dto: StartTimerDto, ifMatch: string | undefined) {
+    const { project, issueId } = await this.access.requireIssueProject(issueKey, actor);
+    this.assertWritable(project);
+
+    const issue = await this.prisma.issue.findUniqueOrThrow({
+      where: { id: issueId },
+      include: ISSUE_INCLUDE,
+    });
+
+    if (issue.timerStartedAt) throw problems.timerRunning();
+    if (issue.status === 'DONE') {
+      throw problems.unprocessable('A Done issue cannot start a timer.', { field: 'status' });
+    }
+
+    const version = this.requireVersion(ifMatch, issue.version);
+    const limit = dto.limitMinutes ?? DEFAULT_TIMER_LIMIT_MINUTES;
+
+    const updated = await this.prisma.issue.updateMany({
+      where: { id: issue.id, version },
+      data: {
+        timerStartedAt: new Date(),
+        timerLimitMinutes: limit,
+        version: { increment: 1 },
+      },
+    });
+    if (updated.count === 0) throw problems.versionConflict(this.toResponse(issue), ['timerStartedAt']);
+
+    const reloaded = await this.prisma.issue.findUniqueOrThrow({
+      where: { id: issue.id },
+      include: ISSUE_INCLUDE,
+    });
+    return this.toResponse(reloaded);
+  }
+
+  async stopTimer(issueKey: string, actor: AuthenticatedUser, ifMatch: string | undefined) {
+    const { project, issueId } = await this.access.requireIssueProject(issueKey, actor);
+    this.assertWritable(project);
+
+    const issue = await this.prisma.issue.findUniqueOrThrow({
+      where: { id: issueId },
+      include: ISSUE_INCLUDE,
+    });
+
+    if (!issue.timerStartedAt) throw problems.timerNotRunning();
+
+    const version = this.requireVersion(ifMatch, issue.version);
+    const now = new Date();
+    const startedAt = issue.timerStartedAt;
+
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.issue.updateMany({
+        where: { id: issue.id, version },
+        data: { timerStartedAt: null, timerLimitMinutes: null, version: { increment: 1 } },
+      });
+      if (updated.count === 0) throw problems.versionConflict(this.toResponse(issue), ['timerStartedAt']);
+
+      await tx.timeLog.create({
+        data: {
+          issueId: issue.id,
+          userId: issue.assigneeId ?? actor.id,
+          minutes: elapsedMinutes(startedAt, now, issue.timerLimitMinutes),
+          spentOn: new Date(now.toISOString().slice(0, 10)),
+          note: 'Work timer',
+        },
+      });
+
+      const reloaded = await tx.issue.findUniqueOrThrow({
+        where: { id: issue.id },
+        include: ISSUE_INCLUDE,
+      });
+      return this.toResponse(reloaded);
+    });
+  }
+
+  async rank(projectKey: string, actor: AuthenticatedUser, dto: RankIssueDto) {
+    const project = await this.access.requirePm(projectKey, actor);
+    this.assertWritable(project);
+
+    const moving = await this.requireByKey(project.id, dto.issueKey);
+
+    let rank: number;
+    if (dto.beforeKey) {
+      const target = await this.requireByKey(project.id, dto.beforeKey);
+      const before = await this.prisma.issue.findFirst({
+        where: { projectId: project.id, deletedAt: null, sprintId: null, rank: { lt: target.rank } },
+        orderBy: { rank: 'desc' },
+        select: { rank: true },
+      });
+      rank = before ? (before.rank + target.rank) / 2 : target.rank - RANK_GAP;
+    } else if (dto.afterKey) {
+      const target = await this.requireByKey(project.id, dto.afterKey);
+      const after = await this.prisma.issue.findFirst({
+        where: { projectId: project.id, deletedAt: null, sprintId: null, rank: { gt: target.rank } },
+        orderBy: { rank: 'asc' },
+        select: { rank: true },
+      });
+      rank = after ? (target.rank + after.rank) / 2 : target.rank + RANK_GAP;
+    } else {
+      throw problems.unprocessable('Provide beforeKey or afterKey.', { field: 'beforeKey' });
+    }
+
+    const updated = await this.prisma.issue.update({
+      where: { id: moving.id },
+      data: { rank },
+      include: ISSUE_INCLUDE,
+    });
     return this.toResponse(updated);
   }
 
-  async transition(key: string, actor: AuthenticatedUser, to: IssueStatus, ifMatch: string | undefined) {
-    return this.update(key, actor, { status: to }, ifMatch);
-  }
+  async moveToSprint(issueKey: string, actor: AuthenticatedUser, dto: MoveIssueDto) {
+    const { project, issueId } = await this.access.requireIssueProject(issueKey, actor);
+    this.assertWritable(project);
 
+    const issue = await this.prisma.issue.findUniqueOrThrow({
+      where: { id: issueId },
+      include: ISSUE_INCLUDE,
+    });
 
-  async rank(projectKey: string, actor: AuthenticatedUser, dto: RankIssueDto) {
-    const project = await this.projects.requirePermission(
-      projectKey,
-      actor,
-      'ISSUE_RANK',
-      'Only a project manager or an administrator may reorder the backlog.',
-    );
+    if (dto.sprintId === undefined || dto.sprintId === null) {
+      if (!issue.sprintId) return this.toResponse(issue);
 
-    if (project.isArchived) throw problems.projectArchived();
-
-    const moved = await this.requireIssueByKey(project, dto.issueKey);
-    if (!dto.beforeKey && !dto.afterKey) {
-      throw problems.unprocessable('Provide beforeKey or afterKey.', { field: 'beforeKey' });
+      return this.prisma.$transaction(async (tx) => {
+        await tx.sprintIssue.updateMany({
+          where: { issueId: issue.id, removedAt: null },
+          data: { removedAt: new Date(), removalReason: 'MANUAL' },
+        });
+        await tx.issue.update({
+          where: { id: issue.id },
+          data: { sprint: { disconnect: true }, version: { increment: 1 } },
+        });
+        const reloaded = await tx.issue.findUniqueOrThrow({
+          where: { id: issue.id },
+          include: ISSUE_INCLUDE,
+        });
+        return this.toResponse(reloaded);
+      });
     }
-    if (dto.beforeKey && dto.afterKey) {
-      throw problems.unprocessable('Provide either beforeKey or afterKey, not both.', { field: 'beforeKey' });
-    }
 
-    const anchorKey = (dto.beforeKey ?? dto.afterKey)!;
-    const anchor = await this.requireIssueByKey(project, anchorKey);
-    if (anchor.id === moved.id) {
-      throw problems.unprocessable('An issue cannot be ranked relative to itself.', { field: 'issueKey' });
-    }
+    const sprintId = this.parseId(dto.sprintId);
+    const sprint = await this.prisma.sprint.findFirst({
+      where: { id: sprintId, projectId: project.id },
+      select: { id: true, status: true, startedAt: true },
+    });
+    if (!sprint) throw problems.notFound('No sprint with that id.');
+    if (sprint.status === 'COMPLETED') throw problems.sprintCompleted();
 
-
-
-    const [before, after] = dto.beforeKey
-      ? [
-          await this.prisma.issue.findFirst({
-            where: { projectId: project.id, backlogRank: { lt: anchor.backlogRank }, id: { not: moved.id } },
-            orderBy: { backlogRank: 'desc' },
-          }),
-          anchor,
-        ]
-      : [
-          anchor,
-          await this.prisma.issue.findFirst({
-            where: { projectId: project.id, backlogRank: { gt: anchor.backlogRank }, id: { not: moved.id } },
-            orderBy: { backlogRank: 'asc' },
-          }),
-        ];
-
-    const next = this.midpoint(before?.backlogRank ?? null, after?.backlogRank ?? null);
-
-    await this.prisma.$transaction([
-      this.prisma.issue.update({
-        where: { id: moved.id },
-        data: { backlogRank: next, updatedAt: new Date() },
-      }),
-      this.prisma.activity.create({
+    return this.prisma.$transaction(async (tx) => {
+      await tx.sprintIssue.updateMany({
+        where: { issueId: issue.id, removedAt: null },
+        data: { removedAt: new Date(), removalReason: 'MOVED_TO_OTHER_SPRINT' },
+      });
+      await tx.sprintIssue.create({
         data: {
-          projectId: project.id,
-          entityType: 'ISSUE',
-          entityId: moved.id,
-          actorId: actor.id,
-          action: 'FIELD_CHANGED',
-          field: 'backlog_rank',
-          oldValue: moved.backlogRank.toString(),
-          newValue: next.toString(),
+          sprintId: sprint.id,
+          issueId: issue.id,
+          addedAfterStart: sprint.status === 'ACTIVE',
+          pointsAtStart: sprint.status === 'ACTIVE' ? null : issue.storyPoints,
         },
-      }),
-    ]);
+      });
+      await tx.issue.update({
+        where: { id: issue.id },
+        data: { sprint: { connect: { id: sprint.id } }, version: { increment: 1 } },
+      });
 
-    return this.load(project.key, moved.number, actor);
+      await tx.activity.create({
+        data: ActivityService.entry({
+          projectId: project.id,
+          issueId: issue.id,
+          entityType: 'ISSUE',
+          entityId: issue.id,
+          actorId: actor.id,
+          action: 'SPRINT_CHANGED',
+          field: 'sprintId',
+          oldValue: issue.sprintId?.toString() ?? null,
+          newValue: sprint.id.toString(),
+        }),
+      });
+
+      const reloaded = await tx.issue.findUniqueOrThrow({
+        where: { id: issue.id },
+        include: ISSUE_INCLUDE,
+      });
+      return this.toResponse(reloaded);
+    });
   }
 
+  async remove(issueKey: string, actor: AuthenticatedUser) {
+    const { issueId } = await this.access.requireIssueProject(issueKey, actor, { pmOnly: true });
 
-  private midpoint(before: Prisma.Decimal | null, after: Prisma.Decimal | null): Prisma.Decimal {
-    if (before === null && after === null) return new Prisma.Decimal(RANK_GAP);
-    if (before === null) return new Prisma.Decimal(after!.toNumber() - RANK_GAP);
-    if (after === null) return new Prisma.Decimal(before.toNumber() + RANK_GAP);
-    return new Prisma.Decimal((before.toNumber() + after.toNumber()) / 2);
+    await this.prisma.issue.update({
+      where: { id: issueId },
+      data: { deletedAt: new Date() },
+    });
   }
 
-  private async assertTransition(
-    from: IssueStatus,
-    to: IssueStatus,
-    actor: AuthenticatedUser,
-    project: ProjectWithMembers,
-  ): Promise<void> {
-    if (!TRANSITIONS[from].includes(to)) {
-      throw problems.invalidTransition(from, to);
+  async listLinks(issueKey: string, actor: AuthenticatedUser) {
+    const { issueId } = await this.access.requireIssueProject(issueKey, actor);
+
+    const rows = await this.prisma.issueLink.findMany({
+      where: { OR: [{ fromId: issueId }, { toId: issueId }] },
+      include: {
+        from: { select: { id: true, key: true, title: true, status: true, deletedAt: true } },
+        to: { select: { id: true, key: true, title: true, status: true, deletedAt: true } },
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+
+    return rows.map((row) => {
+      const outbound = row.fromId === issueId;
+      const other = outbound ? row.to : row.from;
+      return {
+        id: row.id.toString(),
+        kind: row.kind,
+        direction: outbound ? 'outbound' : 'inbound',
+        key: other.key,
+        title: other.title,
+        status: other.status,
+        deleted: other.deletedAt !== null,
+        createdAt: row.createdAt.toISOString(),
+      };
+    });
+  }
+
+  async createLink(issueKey: string, actor: AuthenticatedUser, dto: CreateLinkDto) {
+    const { project, issueId } = await this.access.requireIssueProject(issueKey, actor);
+    this.assertWritable(project);
+
+    const target = await this.requireByKey(project.id, dto.toKey);
+    if (target.id === issueId) throw problems.linkInvalid('An issue cannot link to itself.');
+
+    const existing = await this.prisma.issueLink.findUnique({
+      where: { fromId_toId: { fromId: issueId, toId: target.id } },
+    });
+    if (existing) {
+      return { id: existing.id.toString(), kind: existing.kind, createdAt: existing.createdAt.toISOString() };
     }
 
-    if (from === IssueStatus.DONE) {
-      this.projects.assertPermission(
-        project,
-        actor,
-        'ISSUE_REOPEN',
-        'Only a project manager or an administrator may reopen a Done issue.',
-      );
-    }
-
-    if (from === IssueStatus.IN_REVIEW) {
-      this.projects.assertPermission(
-        project,
-        actor,
-        'ISSUE_VERIFY',
-        'Only a QA member may send an issue back from In Review or verify it as Done.',
-      );
-    }
+    const created = await this.prisma.issueLink.create({
+      data: { fromId: issueId, toId: target.id, kind: dto.kind },
+    });
+    return { id: created.id.toString(), kind: created.kind, createdAt: created.createdAt.toISOString() };
   }
 
-  private assertPoints(points: number | null | undefined): void {
-    if (points === null || points === undefined) return;
-    if (!ALLOWED_POINTS.includes(points)) throw problems.invalidPoints(points);
+  async removeLink(issueKey: string, actor: AuthenticatedUser, linkId: string) {
+    const { project, issueId } = await this.access.requireIssueProject(issueKey, actor);
+    this.assertWritable(project);
+
+    if (!/^\d+$/.test(linkId)) throw problems.notFound('That link does not exist.');
+
+    const row = await this.prisma.issueLink.findFirst({
+      where: { id: BigInt(linkId), OR: [{ fromId: issueId }, { toId: issueId }] },
+      select: { id: true },
+    });
+    if (!row) throw problems.notFound('That link does not exist.');
+
+    await this.prisma.issueLink.delete({ where: { id: row.id } });
   }
 
+  async resolveIssueId(issueKey: string, actor: AuthenticatedUser) {
+    return this.access.requireIssueProject(issueKey, actor);
+  }
 
-  private async resolveAssignee(
-    project: ProjectWithMembers,
-    assigneeId: string | undefined,
-    actor: AuthenticatedUser,
-  ): Promise<bigint | null> {
-    if (assigneeId === undefined || assigneeId === null) return null;
-    const userId = this.parseId(assigneeId, 'assigneeId');
+  private assertWritable(project: ProjectAccess): void {
+    if (project.isArchived) throw problems.projectArchived();
+  }
 
-    const member = await this.prisma.projectMember.findUnique({
-      where: { projectId_userId: { projectId: project.id, userId } },
+  private requireVersion(ifMatch: string | undefined, current: number): number {
+    if (ifMatch === undefined) throw problems.preconditionRequired();
+
+    const raw = ifMatch.trim().replace(/^"|"$/g, '');
+    if (raw === '*') return current;
+
+    if (!/^\d+$/.test(raw)) {
+      throw problems.validation('The If-Match header must hold the issue version.', { field: 'If-Match' });
+    }
+    return Number(raw);
+  }
+
+  private async requireAssigneeIsMember(tx: Prisma.TransactionClient, projectId: bigint, userId: bigint) {
+    const member = await tx.projectMember.findUnique({
+      where: { projectId_userId: { projectId, userId } },
+      select: { userId: true },
     });
     if (!member) throw problems.assigneeNotMember();
-
-    if (userId !== actor.id) {
-      this.projects.assertPermission(
-        project,
-        actor,
-        'ISSUE_ASSIGN',
-        'A team member may only assign issues to themselves.',
-      );
-    }
-
-    return userId;
   }
 
-  private bugDetailsData(dto: {
-    environment: string;
-    stepsToReproduce: string;
-    expectedResult: string;
-    actualResult: string;
-    severity: string;
-  }) {
-    return {
-      environment: dto.environment.trim(),
-      stepsToReproduce: dto.stepsToReproduce.trim(),
-      expectedResult: dto.expectedResult.trim(),
-      actualResult: dto.actualResult.trim(),
-      severity: dto.severity as Prisma.BugDetailsUncheckedCreateInput['severity'],
-    };
-  }
-
-  private change(
-    project: { id: bigint },
-    issueId: bigint,
-    actor: AuthenticatedUser,
-    field: string,
-    oldValue: string | null,
-    newValue: string | null,
-  ): Prisma.ActivityCreateManyInput {
-    return {
-      projectId: project.id,
-      entityType: 'ISSUE',
-      entityId: issueId,
-      actorId: actor.id,
-      action: 'FIELD_CHANGED',
-      field,
-      oldValue,
-      newValue,
-    };
-  }
-
-  private parseKey(key: string): { projectKey: string; number: number } {
-    const match = /^([A-Za-z]{2,10})-(\d+)$/.exec(key.trim());
-    if (!match) throw problems.notFound(`No issue with the key ${key}.`);
-    return { projectKey: match[1].toUpperCase(), number: Number(match[2]) };
-  }
-
-  private parseId(raw: string, field: string): bigint {
-    if (!/^\d+$/.test(raw)) {
-      throw problems.unprocessable(`${field} must be a numeric id.`, { field });
-    }
-    return BigInt(raw);
-  }
-
-  private async requireIssue(project: ProjectWithMembers, number: number) {
-    const issue = await this.prisma.issue.findUnique({
-      where: { projectId_number: { projectId: project.id, number } },
-      include: this.include(),
+  private async requireByKey(projectId: bigint, key: string) {
+    const issue = await this.prisma.issue.findFirst({
+      where: { projectId, key: key.trim().toUpperCase(), deletedAt: null },
+      select: { id: true, key: true, rank: true },
     });
-    if (!issue) throw problems.notFound(`No issue ${project.key}-${number}.`);
+    if (!issue) throw problems.notFound(`No issue with the key ${key}.`);
     return issue;
   }
 
-  private async requireIssueByKey(project: ProjectWithMembers, key: string) {
-    const { projectKey, number } = this.parseKey(key);
-    if (projectKey !== project.key) {
-      throw problems.notFound(`No issue with the key ${key}.`);
-    }
-    return this.requireIssue(project, number);
+  private async resolveProjectIssue(projectId: bigint, key: string): Promise<bigint> {
+    const issue = await this.requireByKey(projectId, key);
+    return issue.id;
   }
 
-  private async load(projectKey: string, number: number, actor: AuthenticatedUser) {
-    const project = await this.projects.requireMembership(projectKey, actor);
-    const issue = await this.requireIssue(project, number);
-    return this.toResponse(issue);
+  private async requireEpic(projectId: bigint, epicNumber: number): Promise<bigint> {
+    const epic = await this.prisma.epic.findUnique({
+      where: { projectId_number: { projectId, number: epicNumber } },
+      select: { id: true },
+    });
+    if (!epic) throw problems.notFound(`No epic number ${epicNumber} in this project.`);
+    return epic.id;
   }
 
-  private include() {
-    return {
-      project: { select: { key: true } },
-      assignee: { select: { id: true, email: true, fullName: true } },
-      reporter: { select: { id: true, email: true, fullName: true } },
-      bugDetails: true,
-      sprintLinks: {
-        where: { isOpen: true, removedAt: null },
-        include: { sprint: { select: { id: true, name: true } } },
-        take: 1,
-      },
-    };
+  private async epicIdFor(epicNumber: number, projectId?: bigint): Promise<bigint | undefined> {
+    if (projectId === undefined) return undefined;
+    return this.requireEpic(projectId, epicNumber);
   }
 
-  private toResponse(issue: {
-    id: bigint;
-    number: number;
-    type: string;
-    title: string;
-    description: string;
-    status: string;
-    priority: string;
-    storyPoints: number | null;
-    backlogRank: Prisma.Decimal;
-    version: number;
-    createdAt: Date;
-    updatedAt: Date;
-    doneAt: Date | null;
-    project: { key: string };
-    assignee: { id: bigint; email: string; fullName: string } | null;
-    reporter: { id: bigint; email: string; fullName: string } | null;
-    bugDetails: {
-      environment: string;
-      stepsToReproduce: string;
-      expectedResult: string;
-      actualResult: string;
-      severity: string;
-    } | null;
-    sprintLinks: { sprint: { id: bigint; name: string } }[];
-  }) {
-    const sprint = issue.sprintLinks[0]?.sprint ?? null;
+  private parseId(raw: string): bigint {
+    if (!/^\d+$/.test(raw)) throw problems.notFound('No record with that id.');
+    return BigInt(raw);
+  }
 
+  private text(value: unknown): string | null {
+    if (value === null || value === undefined) return null;
+    if (typeof value === 'string') return value;
+    if (typeof value === 'bigint') return value.toString();
+    if (value instanceof Date) return value.toISOString();
+    return JSON.stringify(value);
+  }
+
+  private toResponse(issue: IssueWithRelations) {
     return {
       id: issue.id.toString(),
-      key: `${issue.project.key}-${issue.number}`,
+      key: issue.key,
       projectKey: issue.project.key,
+      projectName: issue.project.name,
       number: issue.number,
       type: issue.type,
       title: issue.title,
       description: issue.description,
-      status: issue.status,
+      status: issue.status as IssueStatus,
       priority: issue.priority,
       storyPoints: issue.storyPoints,
+      estimateMinutes: issue.estimateMinutes,
+      dueDate: issue.dueDate ? issue.dueDate.toISOString().slice(0, 10) : null,
+      labels: issue.labels,
       assignee: issue.assignee
         ? { id: issue.assignee.id.toString(), email: issue.assignee.email, fullName: issue.assignee.fullName }
         : null,
-      reporter: issue.reporter
-        ? { id: issue.reporter.id.toString(), email: issue.reporter.email, fullName: issue.reporter.fullName }
-        : { id: '', email: '', fullName: 'Unknown' },
-      backlogRank: issue.backlogRank.toString(),
+      reporter: {
+        id: issue.reporter.id.toString(),
+        email: issue.reporter.email,
+        fullName: issue.reporter.fullName,
+      },
       version: issue.version,
-      sprint: sprint ? { id: sprint.id.toString(), name: sprint.name } : null,
+      sprint: issue.sprint ? { id: issue.sprint.id.toString(), name: issue.sprint.name } : null,
+      epic: issue.epic ? { number: issue.epic.number, name: issue.epic.name } : null,
+      parentKey: issue.parent?.key ?? null,
       bugDetails: issue.bugDetails
         ? {
             environment: issue.bugDetails.environment,
@@ -573,6 +867,11 @@ export class IssuesService {
             severity: issue.bugDetails.severity,
           }
         : null,
+      reviewNote: issue.reviewNote,
+      reopenedAt: issue.reopenedAt ? issue.reopenedAt.toISOString() : null,
+      sideColumn: issue.sideColumn,
+      timerStartedAt: issue.timerStartedAt ? issue.timerStartedAt.toISOString() : null,
+      timerLimitMinutes: issue.timerLimitMinutes,
       createdAt: issue.createdAt.toISOString(),
       updatedAt: issue.updatedAt.toISOString(),
       doneAt: issue.doneAt ? issue.doneAt.toISOString() : null,

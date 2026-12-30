@@ -2,7 +2,8 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Prisma, PrismaClient } from '@prisma/client';
+import type { Prisma} from '@prisma/client';
+import { PrismaClient } from '@prisma/client';
 import { hash } from '@node-rs/argon2';
 
 loadEnvFile();
@@ -35,9 +36,9 @@ const dateOnly = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
 const addDays = (d: Date, n: number) => new Date(d.getTime() + n * DAY);
 const clamp = (d: Date, max: Date) => new Date(Math.min(d.getTime(), max.getTime()));
 
-const POINTS = [1, 2, 3, 5, 8, 13, 21] as const;
-const PRIORITIES = ['LOWEST', 'LOW', 'MEDIUM', 'HIGH', 'HIGHEST'] as const;
-const SEVERITIES = ['MINOR', 'MAJOR', 'CRITICAL', 'BLOCKER'] as const;
+const POINTS = [1, 2, 3, 5, 8, 13] as const;
+const PRIORITIES = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] as const;
+const SEVERITIES = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] as const;
 const ENVIRONMENTS = [
   'Staging, Chrome 130',
   'Staging, Firefox 132',
@@ -131,16 +132,16 @@ const BUG_TITLES = [
   'Report export truncates long names',
 ];
 
-type Status = 'TO_DO' | 'IN_PROGRESS' | 'IN_REVIEW' | 'DONE';
+type Status = 'TODO' | 'IN_PROGRESS' | 'IN_REVIEW' | 'DONE';
 
 const STATUS_PATH: Record<Status, Status[]> = {
-  TO_DO: ['TO_DO'],
-  IN_PROGRESS: ['TO_DO', 'IN_PROGRESS'],
-  IN_REVIEW: ['TO_DO', 'IN_PROGRESS', 'IN_REVIEW'],
-  DONE: ['TO_DO', 'IN_PROGRESS', 'IN_REVIEW', 'DONE'],
+  TODO: ['TODO'],
+  IN_PROGRESS: ['TODO', 'IN_PROGRESS'],
+  IN_REVIEW: ['TODO', 'IN_PROGRESS', 'IN_REVIEW'],
+  DONE: ['TODO', 'IN_PROGRESS', 'IN_REVIEW', 'DONE'],
 };
 
-const SEND_BACK_PATH: Status[] = ['TO_DO', 'IN_PROGRESS', 'IN_REVIEW', 'IN_PROGRESS', 'IN_REVIEW'];
+const SEND_BACK_PATH: Status[] = ['TODO', 'IN_PROGRESS', 'IN_REVIEW', 'IN_PROGRESS', 'IN_REVIEW'];
 const SEND_BACK_INDEX = 3;
 
 interface SprintSpec {
@@ -149,7 +150,7 @@ interface SprintSpec {
   start: string;
 
   plannedAt: string;
-  status: 'PLANNED' | 'ACTIVE' | 'CLOSED';
+  status: 'PLANNED' | 'ACTIVE' | 'COMPLETED';
 
   atStart: number[];
 
@@ -171,7 +172,7 @@ interface IssueSpec {
   sendBack?: boolean;
 }
 
-type ContextKind = 'closed' | 'active' | 'planned' | 'backlog';
+type ContextKind = 'completed' | 'active' | 'planned' | 'backlog';
 
 interface IssueContext {
   kind: ContextKind;
@@ -199,7 +200,7 @@ const ECOM_SPRINTS: SprintSpec[] = [
     goal: 'Stand up the storefront shell and customer registration.',
     start: '2026-11-08',
     plannedAt: '2026-11-05',
-    status: 'CLOSED',
+    status: 'COMPLETED',
     atStart: range(1, 20),
     afterStart: [],
   },
@@ -208,7 +209,7 @@ const ECOM_SPRINTS: SprintSpec[] = [
     goal: 'Catalogue browsing, search and the shopping cart.',
     start: '2026-11-22',
     plannedAt: '2026-11-19',
-    status: 'CLOSED',
+    status: 'COMPLETED',
     atStart: range(21, 45),
     afterStart: [],
   },
@@ -217,7 +218,7 @@ const ECOM_SPRINTS: SprintSpec[] = [
     goal: 'Checkout, payment integration and order history.',
     start: '2026-12-06',
     plannedAt: '2026-12-03',
-    status: 'CLOSED',
+    status: 'COMPLETED',
     atStart: range(46, 80),
     afterStart: [81],
   },
@@ -249,7 +250,7 @@ const HRMS_SPRINTS: SprintSpec[] = [
     goal: 'Employee directory and onboarding checklist.',
     start: '2026-11-22',
     plannedAt: '2026-11-19',
-    status: 'CLOSED',
+    status: 'COMPLETED',
     atStart: range(1, 14),
     afterStart: [],
   },
@@ -258,7 +259,7 @@ const HRMS_SPRINTS: SprintSpec[] = [
     goal: 'Leave and attendance workflows.',
     start: '2026-12-06',
     plannedAt: '2026-12-03',
-    status: 'CLOSED',
+    status: 'COMPLETED',
     atStart: range(15, 28),
     afterStart: [],
   },
@@ -286,8 +287,10 @@ async function main() {
 
   await prisma.$executeRawUnsafe(`
     TRUNCATE TABLE
-      activities, comments, issue_links, bug_details, sprint_issues,
-      issues, sprints, project_members, projects, refresh_tokens, users
+      notifications, chat_messages, feedback, problems, time_logs, attachments,
+      checklist_items, activities, comments, issue_links, bug_details,
+      sprint_issues, issues, sprints, epics, invitations, project_members,
+      organization_members, projects, organizations, refresh_tokens, users
     RESTART IDENTITY CASCADE
   `);
 
@@ -300,16 +303,16 @@ async function main() {
 
   const userSeeds = [
     { email: 'admin@stacklist.local', fullName: 'Nusrat Jahan', role: 'ADMIN' },
-    { email: 'rahim@stacklist.local', fullName: 'Rahim Ahmed', role: 'PROJECT_MANAGER' },
-    { email: 'sadia@stacklist.local', fullName: 'Sadia Islam', role: 'PROJECT_MANAGER' },
-    { email: 'karim@stacklist.local', fullName: 'Karim Hossain', role: 'TEAM_MEMBER' },
-    { email: 'hasan@stacklist.local', fullName: 'Hasan Mahmud', role: 'TEAM_MEMBER' },
-    { email: 'nila@stacklist.local', fullName: 'Nila Akter', role: 'TEAM_MEMBER' },
-    { email: 'tomal@stacklist.local', fullName: 'Tomal Roy', role: 'TEAM_MEMBER' },
-    { email: 'rashed@stacklist.local', fullName: 'Rashedul Islam', role: 'TEAM_MEMBER' },
-    { email: 'farhana@stacklist.local', fullName: 'Farhana Yasmin', role: 'TEAM_MEMBER' },
-    { email: 'imtiaz@stacklist.local', fullName: 'Imtiaz Chowdhury', role: 'TEAM_MEMBER' },
-    { email: 'shafiq@stacklist.local', fullName: 'Shafiq Ahmed', role: 'TEAM_MEMBER' },
+    { email: 'rahim@stacklist.local', fullName: 'Rahim Ahmed', role: 'PM' },
+    { email: 'sadia@stacklist.local', fullName: 'Sadia Islam', role: 'PM' },
+    { email: 'karim@stacklist.local', fullName: 'Karim Hossain', role: 'MEMBER' },
+    { email: 'hasan@stacklist.local', fullName: 'Hasan Mahmud', role: 'MEMBER' },
+    { email: 'nila@stacklist.local', fullName: 'Nila Akter', role: 'MEMBER' },
+    { email: 'tomal@stacklist.local', fullName: 'Tomal Roy', role: 'MEMBER' },
+    { email: 'rashed@stacklist.local', fullName: 'Rashedul Islam', role: 'MEMBER' },
+    { email: 'farhana@stacklist.local', fullName: 'Farhana Yasmin', role: 'MEMBER' },
+    { email: 'imtiaz@stacklist.local', fullName: 'Imtiaz Chowdhury', role: 'MEMBER' },
+    { email: 'shafiq@stacklist.local', fullName: 'Shafiq Ahmed', role: 'MEMBER' },
   ] as const;
 
   for (const u of userSeeds) {
@@ -326,6 +329,18 @@ async function main() {
     userIdByEmail.set(u.email, created.id);
   }
 
+  const org = await prisma.organization.create({
+    data: { name: 'Acme Digital' },
+  });
+
+  await prisma.organizationMember.createMany({
+    data: userSeeds.map((u) => ({
+      organizationId: org.id,
+      userId: userId(u.email),
+      role: u.role === 'ADMIN' ? ('OWNER' as const) : ('MEMBER' as const),
+    })),
+  });
+
   const ecom = await prisma.project.create({
     data: {
       key: 'ECOM',
@@ -337,6 +352,7 @@ async function main() {
       startDate: dateOnly('2026-11-01'),
       endDate: dateOnly('2027-03-31'),
       managerId: userId('rahim@stacklist.local'),
+      organizationId: org.id,
       nextIssueNumber: 161,
     },
   });
@@ -350,6 +366,7 @@ async function main() {
       startDate: dateOnly('2026-11-05'),
       endDate: dateOnly('2027-04-30'),
       managerId: userId('sadia@stacklist.local'),
+      organizationId: org.id,
       nextIssueNumber: 41,
     },
   });
@@ -378,39 +395,17 @@ async function main() {
 
 
 
-  const qaByProject: Record<string, string[]> = {
-    ECOM: ['hasan@stacklist.local'],
-    HRMS: ['nila@stacklist.local'],
-  };
-
-  const roles = await prisma.role.findMany({ select: { id: true, key: true } });
-  const roleId = (key: string) => {
-    const role = roles.find((row) => row.key === key);
-    if (!role) throw new Error(`Seed is missing the ${key} role. Run the migrations first.`);
-    return role.id;
-  };
-
-  const systemRoleByEmail = new Map<string, string>(
-    userSeeds.map((user) => [user.email, user.role]),
-  );
-  const roleKeyFor = (email: string, managerEmail: string, qaEmails: string[]) => {
-    if (email === managerEmail) return 'PROJECT_MANAGER';
-    if (systemRoleByEmail.get(email) === 'ADMIN') return 'ADMINISTRATOR';
-    if (qaEmails.includes(email)) return 'QA';
-    return 'DEVELOPER';
-  };
-
   await prisma.projectMember.createMany({
     data: [
       ...ecomMembers.map((email) => ({
         projectId: ecom.id,
         userId: userId(email),
-        roleId: roleId(roleKeyFor(email, 'rahim@stacklist.local', qaByProject.ECOM)),
+        role: email === 'rahim@stacklist.local' ? ('PM' as const) : ('MEMBER' as const),
       })),
       ...hrmsMembers.map((email) => ({
         projectId: hrms.id,
         userId: userId(email),
-        roleId: roleId(roleKeyFor(email, 'sadia@stacklist.local', qaByProject.HRMS)),
+        role: email === 'sadia@stacklist.local' ? ('PM' as const) : ('MEMBER' as const),
       })),
     ],
   });
@@ -430,8 +425,8 @@ async function main() {
 
   await prisma.issue.createMany({
     data: [
-      ...ecomSpecs.map((s) => toIssueRow(s, ecom.id, ecomTimelines.get(s.number)!)),
-      ...hrmsSpecs.map((s) => toIssueRow(s, hrms.id, hrmsTimelines.get(s.number)!)),
+      ...ecomSpecs.map((s) => toIssueRow(s, ecom.id, 'ECOM', ecomTimelines.get(s.number)!)),
+      ...hrmsSpecs.map((s) => toIssueRow(s, hrms.id, 'HRMS', hrmsTimelines.get(s.number)!)),
     ],
   });
 
@@ -471,7 +466,7 @@ async function main() {
         expectedResult: 'The action completes and the UI reflects the new state.',
         actualResult: 'The action fails or the UI shows stale data.',
 
-        severity: spec.number === 125 && row.projectId === ecom.id ? 'MAJOR' : pick(SEVERITIES),
+        severity: spec.number === 125 && row.projectId === ecom.id ? 'HIGH' : pick(SEVERITIES),
       });
     }
   }
@@ -483,9 +478,9 @@ async function main() {
   const story101 = ecomByNumber.get(101);
   if (bug125 && story101) {
     linkRows.push({
-      bugId: bug125.id,
-      storyId: story101.id,
-      createdBy: userId('hasan@stacklist.local'),
+      fromId: bug125.id,
+      toId: story101.id,
+      kind: 'RELATES',
       createdAt: new Date('2026-12-21T10:30:00.000Z'),
     });
   }
@@ -494,12 +489,12 @@ async function main() {
     const stories = rows.filter((r) => r.type === 'STORY');
     if (stories.length === 0) continue;
     for (const bug of rows.filter((r) => r.type === 'BUG').slice(0, 12)) {
-      if (linkRows.some((l) => l.bugId === bug.id)) continue;
+      if (linkRows.some((l) => l.fromId === bug.id)) continue;
       const story = stories[Math.floor(random() * stories.length)];
       linkRows.push({
-        bugId: bug.id,
-        storyId: story.id,
-        createdBy: userId('hasan@stacklist.local'),
+        fromId: bug.id,
+        toId: story.id,
+        kind: 'RELATES',
         createdAt: clamp(addDays(bug.createdAt, 1), NOW),
       });
     }
@@ -549,7 +544,7 @@ const ECOM_PINS: Record<number, Partial<IssueSpec>> = {
   120: {
     type: 'STORY',
     title: 'Coupon and discount engine',
-    pinStatus: 'TO_DO',
+    pinStatus: 'TODO',
     priority: 'HIGH',
     storyPoints: 5,
     assigneeEmail: 'tomal@stacklist.local',
@@ -567,7 +562,7 @@ const ECOM_PINS: Record<number, Partial<IssueSpec>> = {
   130: {
     type: 'TASK',
     title: 'Order confirmation email',
-    pinStatus: 'TO_DO',
+    pinStatus: 'TODO',
     priority: 'MEDIUM',
     storyPoints: 3,
     assigneeEmail: 'farhana@stacklist.local',
@@ -689,10 +684,10 @@ function buildContexts(sprints: SprintSpec[], specs: IssueSpec[]): Map<number, I
     const closedAt = addDays(endDate, 1);
 
     const kind: ContextKind =
-      sprint.status === 'CLOSED' ? 'closed' : sprint.status === 'ACTIVE' ? 'active' : 'planned';
+      sprint.status === 'COMPLETED' ? 'completed' : sprint.status === 'ACTIVE' ? 'active' : 'planned';
 
     const windowEnd =
-      kind === 'closed' ? closedAt : kind === 'active' ? clamp(endDate, NOW) : NOW;
+      kind === 'completed' ? closedAt : kind === 'active' ? clamp(endDate, NOW) : NOW;
 
     for (const number of sprint.atStart) {
       const spec = specs.find((s) => s.number === number);
@@ -735,16 +730,16 @@ function buildContexts(sprints: SprintSpec[], specs: IssueSpec[]): Map<number, I
 
 function pickStatus(kind: ContextKind): Status {
 
-  if (kind === 'planned') return 'TO_DO';
+  if (kind === 'planned') return 'TODO';
 
   const roll = random();
-  if (kind === 'closed') {
-    if (roll < 0.25) return 'TO_DO';
+  if (kind === 'completed') {
+    if (roll < 0.25) return 'TODO';
     if (roll < 0.5) return 'IN_PROGRESS';
     if (roll < 0.68) return 'IN_REVIEW';
     return 'DONE';
   }
-  if (roll < 0.34) return 'TO_DO';
+  if (roll < 0.34) return 'TODO';
   if (roll < 0.62) return 'IN_PROGRESS';
   if (roll < 0.8) return 'IN_REVIEW';
   return 'DONE';
@@ -786,10 +781,16 @@ function resolveTimeline(spec: IssueSpec, context: IssueContext): Timeline {
   };
 }
 
-function toIssueRow(spec: IssueSpec, projectId: bigint, timeline: Timeline) {
+function toIssueRow(
+  spec: IssueSpec,
+  projectId: bigint,
+  projectKey: string,
+  timeline: Timeline,
+) {
   return {
     projectId,
     number: spec.number,
+    key: `${projectKey}-${spec.number}`,
     type: spec.type,
     title: spec.title.trim().slice(0, 200),
     description: `Seeded ${spec.type.toLowerCase()} for the Stacklist demo dataset.`,
@@ -798,7 +799,7 @@ function toIssueRow(spec: IssueSpec, projectId: bigint, timeline: Timeline) {
     storyPoints: spec.storyPoints,
     assigneeId: spec.assigneeEmail ? userId(spec.assigneeEmail) : null,
     reporterId: userId(spec.reporterEmail),
-    backlogRank: new Prisma.Decimal(spec.number * 1000),
+    rank: spec.number * 1000,
 
     version: spec.pinVersion ?? 1 + timeline.transitions.length,
     createdAt: spec.createdAt,
@@ -830,14 +831,14 @@ async function seedSprints(
     const startDate = dateOnly(spec.start);
     const endDate = addDays(startDate, 13);
     const plannedAt = dateOnly(spec.plannedAt);
-    const isClosed = spec.status === 'CLOSED';
-    const closedAt = isClosed ? addDays(endDate, 1) : null;
+    const isCompleted = spec.status === 'COMPLETED';
+    const completedAt = isCompleted ? addDays(endDate, 1) : null;
 
     const allNumbers = [...spec.atStart, ...spec.afterStart];
 
     const committedPoints = spec.status === 'PLANNED' ? null : sumPoints(spec.atStart, issuesByNumber);
 
-    const completedPoints = isClosed ? sumDonePoints(allNumbers, issuesByNumber) : null;
+    const completedPoints = isCompleted ? sumDonePoints(allNumbers, issuesByNumber) : null;
 
     const sprint = await prisma.sprint.create({
       data: {
@@ -850,7 +851,7 @@ async function seedSprints(
         committedPoints,
         completedPoints,
         startedAt: spec.status === 'PLANNED' ? null : startDate,
-        closedAt,
+        completedAt,
       },
     });
 
@@ -874,6 +875,8 @@ async function seedSprints(
       });
     }
 
+    const currentIssueIds: bigint[] = [];
+
     for (const number of allNumbers) {
       const issue = issuesByNumber.get(number);
       const context = contexts.get(number);
@@ -883,28 +886,37 @@ async function seedSprints(
       const addedAfterStart = spec.afterStart.includes(number);
       const addedAt = context.addedAt ?? startDate;
 
-      const returnedToBacklog = isClosed && issue.status !== 'DONE';
+      const stayed = !isCompleted || issue.status === 'DONE';
+      if (stayed) currentIssueIds.push(issue.id);
 
       await prisma.sprintIssue.create({
         data: {
           sprintId: sprint.id,
           issueId: issue.id,
-          isOpen: !isClosed,
           addedAfterStart,
           addedAt,
-          removedAt: returnedToBacklog ? closedAt : null,
+          pointsAtStart: addedAfterStart ? null : issue.storyPoints,
+          removedAt: stayed ? null : completedAt,
+          removalReason: stayed ? null : 'SPRINT_COMPLETED',
         },
       });
     }
 
-    if (isClosed) {
+    if (currentIssueIds.length > 0) {
+      await prisma.issue.updateMany({
+        where: { id: { in: currentIssueIds } },
+        data: { sprintId: sprint.id },
+      });
+    }
+
+    if (isCompleted) {
       activityRows.push({
         projectId: project.id,
         entityType: 'SPRINT',
         entityId: sprint.id,
         actorId: userId(managerEmail),
-        action: 'SPRINT_CLOSED',
-        createdAt: closedAt!,
+        action: 'SPRINT_COMPLETED',
+        createdAt: completedAt!,
       });
     }
 
@@ -1031,7 +1043,10 @@ async function report() {
 
   const activeSprints = await prisma.sprint.findMany({
     where: { status: 'ACTIVE' },
-    include: { project: { select: { key: true } }, issues: { where: { isOpen: true } } },
+    include: {
+      project: { select: { key: true } },
+      issues: { where: { removedAt: null }, select: { issueId: true } },
+    },
   });
 
   console.log('\nSeed complete');

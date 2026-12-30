@@ -1,7 +1,6 @@
 import { Controller, Get, Param, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiProperty, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { IsOptional, IsString } from 'class-validator';
-import { ApiProperty } from '@nestjs/swagger';
 import { CurrentUser, type AuthenticatedUser } from '../auth/jwt-auth.guard';
 import { ReportsService } from './reports.service';
 
@@ -33,8 +32,26 @@ class DashboardQueryDto {
 export class ReportsController {
   constructor(private readonly reports: ReportsService) {}
 
+  @Get('projects/:key/summary')
+  @ApiOperation({ summary: 'Stat tiles, status split, active sprint progress and review queue' })
+  async summary(@CurrentUser() actor: AuthenticatedUser, @Param('key') key: string) {
+    return this.reports.summary(key, actor);
+  }
+
+  @Get('my-work')
+  @ApiOperation({ summary: 'The caller open issues grouped into overdue, active and to do' })
+  async myWork(@CurrentUser() actor: AuthenticatedUser) {
+    return this.reports.myWork(actor);
+  }
+
+  @Get('projects/:key/team-report')
+  @ApiOperation({ summary: 'Per-person workload across the project team' })
+  async teamReport(@CurrentUser() actor: AuthenticatedUser, @Param('key') key: string) {
+    return this.reports.teamReport(key, actor);
+  }
+
   @Get('sprints/:id/burndown')
-  @ApiOperation({ summary: 'Remaining points per day against the ideal line' })
+  @ApiOperation({ summary: 'Remaining work per day against the ideal line' })
   async burndown(@CurrentUser() actor: AuthenticatedUser, @Param('id') id: string) {
     return this.reports.burndown(id, actor);
   }
@@ -46,9 +63,8 @@ export class ReportsController {
   }
 
   @Get('dashboard')
-  @ApiOperation({ summary: 'Management dashboard across the caller projects' })
-  @ApiResponse({ status: 200, description: 'Every widget honours the filters.' })
-  @ApiResponse({ status: 403, description: 'FORBIDDEN_ROLE when no project grants the caller DASHBOARD_VIEW' })
+  @ApiOperation({ summary: 'Cross-project dashboard; every widget honours the filters' })
+  @ApiResponse({ status: 200, description: 'Totals, charts and the per-person overview.' })
   async dashboard(@CurrentUser() actor: AuthenticatedUser, @Query() query: DashboardQueryDto) {
     return this.reports.dashboard(actor, query);
   }

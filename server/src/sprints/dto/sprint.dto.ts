@@ -1,9 +1,18 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { SprintStatus } from '@prisma/client';
-import { IsDateString, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import { IssueType, SprintStatus } from '@prisma/client';
+import {
+  IsArray,
+  IsBoolean,
+  IsDateString,
+  IsEnum,
+  IsInt,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
 import { ToArray, ToBoolean, ToInt } from '../../common/transforms';
-import { IsArray, IsEnum } from 'class-validator';
-import type { IssueType } from '@prisma/client';
 
 export class CreateSprintDto {
   @ApiProperty({ example: 'ECOM Sprint 1' })
@@ -11,15 +20,60 @@ export class CreateSprintDto {
   @MaxLength(80)
   name!: string;
 
+  @ApiProperty({ required: false, example: '2026-11-08', description: 'Defaults to today.' })
+  @IsOptional()
+  @IsDateString()
+  startDate?: string;
+
+  @ApiProperty({ required: false, example: '2026-11-21', description: 'Defaults to 14 days after the start.' })
+  @IsOptional()
+  @IsDateString()
+  endDate?: string;
+
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
   @MaxLength(255)
   goal?: string;
 
-  @ApiProperty({ example: '2026-11-08', description: 'The end date is derived as start + 13 days.' })
+  @ApiProperty({ required: false, description: 'Epic number; its backlog work joins the new sprint.' })
+  @IsOptional()
+  @IsInt()
+  epicNumber?: number;
+}
+
+export class UpdateSprintDto {
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  name?: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
   @IsDateString()
-  startDate!: string;
+  startDate?: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsDateString()
+  endDate?: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  goal?: string;
+
+  @ApiProperty({ required: false, description: 'Retrospective: what went well.' })
+  @IsOptional()
+  @IsString()
+  retroWell?: string;
+
+  @ApiProperty({ required: false, description: 'Retrospective: what to improve.' })
+  @IsOptional()
+  @IsString()
+  retroImprove?: string;
 }
 
 export class ListSprintsQueryDto {
@@ -54,42 +108,32 @@ export class BoardQueryDto {
   @IsOptional()
   @ToArray()
   @IsArray()
-  @IsEnum(['STORY', 'TASK', 'BUG'], { each: true })
+  @IsEnum(IssueType, { each: true })
   type?: IssueType[];
 
   @ApiProperty({ required: false, description: 'Only cards with no assignee.' })
   @IsOptional()
   @ToBoolean()
+  @IsBoolean()
   unassigned?: boolean;
-}
-
-export class SprintIssueRef {
-  @ApiProperty() key!: string;
-  @ApiProperty() title!: string;
-  @ApiProperty() status!: string;
-  @ApiProperty({ nullable: true }) storyPoints!: number | null;
-  @ApiProperty() addedAfterStart!: boolean;
 }
 
 export class SprintResponse {
   @ApiProperty() id!: string;
-  @ApiProperty() projectKey!: string;
   @ApiProperty() name!: string;
+  @ApiProperty({ enum: SprintStatus }) status!: SprintStatus;
   @ApiProperty() goal!: string;
+  @ApiProperty() retroWell!: string;
+  @ApiProperty() retroImprove!: string;
   @ApiProperty() startDate!: string;
   @ApiProperty() endDate!: string;
-  @ApiProperty({ enum: SprintStatus }) status!: SprintStatus;
-  @ApiProperty({ nullable: true, description: 'Frozen at start; excludes issues added afterwards.' })
-  committedPoints!: number | null;
-  @ApiProperty({ nullable: true, description: 'Frozen at close; counts issues currently Done.' })
-  completedPoints!: number | null;
-  @ApiProperty({ description: 'Points of issues added after the sprint started.' })
-  scopeAddedPoints!: number;
+  @ApiProperty() dayCount!: number;
+  @ApiProperty({ nullable: true }) epicId!: string | null;
   @ApiProperty() issueCount!: number;
+  @ApiProperty() doneCount!: number;
+  @ApiProperty() totalPoints!: number;
+  @ApiProperty() donePoints!: number;
   @ApiProperty() unestimatedCount!: number;
-  @ApiProperty({ type: [SprintIssueRef] }) issues!: SprintIssueRef[];
-  @ApiProperty({ nullable: true }) startedAt!: string | null;
-  @ApiProperty({ nullable: true }) closedAt!: string | null;
 }
 
 export class BoardCard {
@@ -104,7 +148,7 @@ export class BoardCard {
 }
 
 export class BoardColumn {
-  @ApiProperty({ example: 'TO_DO' }) status!: string;
+  @ApiProperty({ example: 'TODO' }) status!: string;
   @ApiProperty({ example: 'To Do' }) label!: string;
   @ApiProperty({ type: [BoardCard] }) cards!: BoardCard[];
 }

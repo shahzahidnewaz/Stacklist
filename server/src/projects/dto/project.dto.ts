@@ -1,5 +1,17 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsBoolean, IsDateString, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import { ProjectRole } from '@prisma/client';
+import {
+  IsBoolean,
+  IsDateString,
+  IsEnum,
+  IsInt,
+  IsObject,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
 import { ToBoolean, ToInt } from '../../common/transforms';
 
 export class CreateProjectDto {
@@ -30,6 +42,11 @@ export class CreateProjectDto {
   @ApiProperty({ example: '2027-01-22' })
   @IsDateString()
   endDate!: string;
+
+  @ApiProperty({ required: false, description: 'Organization to create the project in.' })
+  @IsOptional()
+  @IsString()
+  organizationId?: string;
 }
 
 export class UpdateProjectDto {
@@ -64,6 +81,12 @@ export class UpdateProjectDto {
   @IsDateString()
   endDate?: string;
 
+  @ApiProperty({ required: false, example: 'Asia/Dhaka' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  timezone?: string;
+
   @ApiProperty({ required: false })
   @IsOptional()
   @IsBoolean()
@@ -75,18 +98,21 @@ export class AddMemberDto {
   @IsString()
   userId!: string;
 
-  @ApiProperty({ example: 'DEVELOPER', required: false, default: 'DEVELOPER' })
-  @IsOptional()
-  @IsString()
-  @MaxLength(50)
-  roleKey?: string;
+  @ApiProperty({ enum: ProjectRole, default: ProjectRole.MEMBER })
+  @IsEnum(ProjectRole)
+  role: ProjectRole = ProjectRole.MEMBER;
 }
 
 export class UpdateMemberDto {
-  @ApiProperty({ example: 'QA' })
-  @IsString()
-  @MaxLength(50)
-  roleKey!: string;
+  @ApiProperty({ enum: ProjectRole })
+  @IsEnum(ProjectRole)
+  role!: ProjectRole;
+}
+
+export class SaveBoardDto {
+  @ApiProperty({ description: 'Column and panel layout for this project board.' })
+  @IsObject()
+  config!: Record<string, unknown>;
 }
 
 export class ListProjectsQueryDto {
@@ -117,8 +143,7 @@ export class ProjectMemberResponse {
   @ApiProperty() email!: string;
   @ApiProperty() fullName!: string;
   @ApiProperty() role!: string;
-  @ApiProperty() roleKey!: string;
-  @ApiProperty() roleName!: string;
+  @ApiProperty({ enum: ProjectRole }) projectRole!: ProjectRole;
   @ApiProperty() addedAt!: string;
 }
 
@@ -130,10 +155,12 @@ export class ProjectResponse {
   @ApiProperty() objectives!: string;
   @ApiProperty() startDate!: string;
   @ApiProperty() endDate!: string;
+  @ApiProperty() timezone!: string;
   @ApiProperty() isArchived!: boolean;
   @ApiProperty() nextIssueNumber!: number;
+  @ApiProperty() organization!: { id: string; name: string };
   @ApiProperty() manager!: ProjectMemberResponse;
   @ApiProperty({ type: [ProjectMemberResponse] }) members!: ProjectMemberResponse[];
-  @ApiProperty({ type: [String] }) permissions!: string[];
+  @ApiProperty({ enum: ProjectRole, nullable: true }) myRole!: ProjectRole | null;
   @ApiProperty() createdAt!: string;
 }

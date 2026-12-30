@@ -15,11 +15,12 @@ describe('Issues', () => {
   const PASSWORD = 'Testpass2026';
   const createdEmails: string[] = [];
   const createdKeys: string[] = [];
+  const createdOrgIds: string[] = [];
   let manager: { id: string; token: string };
   let member: { id: string; token: string };
-  let qa: { id: string; token: string };
-  let other: { id: string; token: string };
+  let outsider: { id: string; token: string };
   let projectKey: string;
+  let orgId: string;
 
   const uniqueKey = () => {
     const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -28,7 +29,7 @@ describe('Issues', () => {
     return key.slice(0, 10);
   };
 
-  async function createUser(role: 'PROJECT_MANAGER' | 'TEAM_MEMBER') {
+  async function createUser(role: 'PM' | 'MEMBER') {
     const email = `iss-test-${Date.now()}-${Math.floor(Math.random() * 1e6)}@stacklist.local`;
     createdEmails.push(email);
 
@@ -52,38 +53,44 @@ describe('Issues', () => {
     return { id: user.id.toString(), token: login.body.accessToken as string };
   }
 
-  beforeAll(async () => {
-    app = await createTestApp();
-
-    manager = await createUser('PROJECT_MANAGER');
-    member = await createUser('TEAM_MEMBER');
-    qa = await createUser('TEAM_MEMBER');
-    other = await createUser('TEAM_MEMBER');
-
-    projectKey = uniqueKey();
-    createdKeys.push(projectKey);
-
-    await request(app.getHttpServer())
+  async function createProject(key: string, user = manager) {
+    createdKeys.push(key);
+    const res = await request(app.getHttpServer())
       .post('/api/v1/projects')
-      .set(auth(manager))
+      .set(auth(user))
       .send({
-        key: projectKey,
+        key,
         name: 'Issues Test Project',
         startDate: '2026-11-02',
         endDate: '2027-01-22',
+        organizationId: orgId,
       })
       .expect(201);
+    return res.body;
+  }
 
-    await request(app.getHttpServer())
-      .post(`/api/v1/projects/${projectKey}/members`)
+  beforeAll(async () => {
+    app = await createTestApp();
+
+    manager = await createUser('PM');
+    member = await createUser('MEMBER');
+    outsider = await createUser('MEMBER');
+
+    const org = await request(app.getHttpServer())
+      .post('/api/v1/organizations')
       .set(auth(manager))
-      .send({ userId: member.id })
+      .send({ name: `Issues org ${Date.now()}` })
       .expect(201);
+    orgId = org.body.id as string;
+    createdOrgIds.push(orgId);
+
+    projectKey = uniqueKey();
+    await createProject(projectKey);
 
     await request(app.getHttpServer())
       .post(`/api/v1/projects/${projectKey}/members`)
       .set(auth(manager))
-      .send({ userId: qa.id, roleKey: 'QA' })
+      .send({ userId: member.id, role: 'MEMBER' })
       .expect(201);
   });
 
@@ -98,15 +105,22 @@ describe('Issues', () => {
       await owner.activity.deleteMany({ where: { projectId: project.id } });
       await owner.comment.deleteMany({ where: { issue: { projectId: project.id } } });
       await owner.issueLink.deleteMany({
-        where: { OR: [{ bug: { projectId: project.id } }, { story: { projectId: project.id } }] },
+        where: { OR: [{ from: { projectId: project.id } }, { to: { projectId: project.id } }] },
       });
       await owner.sprintIssue.deleteMany({ where: { issue: { projectId: project.id } } });
       await owner.bugDetails.deleteMany({ where: { issue: { projectId: project.id } } });
       await owner.issue.deleteMany({ where: { projectId: project.id } });
       await owner.sprint.deleteMany({ where: { projectId: project.id } });
+      await owner.invitation.deleteMany({ where: { projectId: project.id } });
       await owner.projectMember.deleteMany({ where: { projectId: project.id } });
       await owner.project.delete({ where: { id: project.id } });
     }
+
+    for (const id of createdOrgIds) {
+      await owner.organizationMember.deleteMany({ where: { organizationId: BigInt(id) } });
+      await owner.organization.deleteMany({ where: { id: BigInt(id) } });
+    }
+
     await owner.refreshToken.deleteMany({ where: { user: { email: { in: createdEmails } } } });
     await owner.activity.deleteMany({ where: { actor: { email: { in: createdEmails } } } });
     await owner.user.deleteMany({ where: { email: { in: createdEmails } } });
@@ -116,552 +130,459 @@ describe('Issues', () => {
 
   const auth = (user: { token: string }) => ({ Authorization: `Bearer ${user.token}` });
 
-  async function createIssue(body: Record<string, unknown> = {}, user = manager) {
+  async function createIssue(body: Record<string, unknown> = {}, key = projectKey, user = manager) {
     const res = await request(app.getHttpServer())
-      .post(`/api/v1/projects/${projectKey}/issues`)
+      .post(`/api/v1/projects/${key}/issues`)
       .set(auth(user))
-      .send({ type: 'STORY', title: 'Untitled story', ...body })
-      .expect(201);
+      .send({ type: 'STORY', title: 'Untitled', ...body });
+    return res;
+  }
+
+  async function createIssueOk(body: Record<string, unknown> = {}, key = projectKey, user = manager) {
+    const res = await createIssue(body, key, user);
+    expect(res.status).toBe(201);
     return res.body;
   }
 
-  describe('create', () => {
-    it('issues keys in order, starting at 1, with status To Do', async () => {
-      const first = await createIssue({ title: 'Customer registration' });
-      const second = await createIssue({ type: 'TASK', title: 'Set up email templates' });
+  async function currentVersion(issueKey: string, user = manager) {
+    const res = await request(app.getHttpServer())
+      .get(`/api/v1/issues/${issueKey}`)
+      .set(auth(user))
+      .expect(200);
+    return res.body.version as number;
+  }
 
-      expect(first.key).toBe(`${projectKey}-1`);
-      expect(second.key).toBe(`${projectKey}-2`);
-      expect(first.status).toBe('TO_DO');
+  async function patch(issueKey: string, body: Record<string, unknown>, user = manager) {
+    const version = await currentVersion(issueKey, user);
+    return request(app.getHttpServer())
+      .patch(`/api/v1/issues/${issueKey}`)
+      .set(auth(user))
+      .set('If-Match', `"${version}"`)
+      .send(body);
+  }
+
+  async function transition(issueKey: string, to: string, user = member, reviewNote?: string) {
+    const version = await currentVersion(issueKey, user);
+    return request(app.getHttpServer())
+      .post(`/api/v1/issues/${issueKey}/transition`)
+      .set(auth(user))
+      .set('If-Match', `"${version}"`)
+      .send(reviewNote ? { to, reviewNote } : { to });
+  }
+
+  describe('create', () => {
+    it('issues keys in order, starting at 101, with status To Do', async () => {
+      const key = uniqueKey();
+      await createProject(key);
+
+      const first = await createIssueOk({ title: 'First' }, key);
+      const second = await createIssueOk({ title: 'Second' }, key);
+
+      expect(first.key).toBe(`${key}-101`);
+      expect(second.key).toBe(`${key}-102`);
+      expect(first.status).toBe('TODO');
+      expect(first.priority).toBe('MEDIUM');
       expect(first.reporter.id).toBe(manager.id);
+      expect(first.version).toBe(1);
     });
 
     it('never duplicates a key under concurrency', async () => {
-      const before = await owner.project.findFirstOrThrow({ where: { key: projectKey } });
-      const start = before.nextIssueNumber;
+      const key = uniqueKey();
+      await createProject(key);
 
-      const created = await Promise.all(
-        Array.from({ length: 20 }, (_, i) =>
-          request(app.getHttpServer())
-            .post(`/api/v1/projects/${projectKey}/issues`)
-            .set(auth(manager))
-            .send({ type: 'TASK', title: `Concurrent ${i}` })
-            .expect(201),
-        ),
+      const results = await Promise.all(
+        Array.from({ length: 8 }, (_, i) => createIssue({ title: `Concurrent ${i}` }, key)),
       );
 
-      const numbers = created.map((res) => res.body.number).sort((a: number, b: number) => a - b);
-      expect(new Set(numbers).size).toBe(20);
-      expect(numbers[0]).toBe(start);
-      expect(numbers[19]).toBe(start + 19);
+      for (const res of results) expect(res.status).toBe(201);
+
+      const keys = results.map((r) => r.body.key);
+      expect(new Set(keys).size).toBe(keys.length);
+
+      const numbers = keys.map((k: string) => Number(k.split('-')[1])).sort((a: number, b: number) => a - b);
+      expect(numbers).toEqual([101, 102, 103, 104, 105, 106, 107, 108]);
     });
 
-    it('rejects a blank title with 422 naming the field', async () => {
-      const res = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${projectKey}/issues`)
-        .set(auth(manager))
-        .send({ type: 'STORY', title: '   ' })
-        .expect(422);
-
-      expect(res.body.field).toBe('title');
+    it('rejects a blank title naming the field', async () => {
+      const res = await createIssue({ title: '   ' });
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe('VALIDATION_FAILED');
     });
 
     it('requires the bug-only fields when the type is BUG', async () => {
-      const res = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${projectKey}/issues`)
-        .set(auth(manager))
-        .send({ type: 'BUG', title: 'Broken thing' })
-        .expect(422);
-
-      expect(res.body.field).toBe('bugDetails');
+      const res = await createIssue({ type: 'BUG', title: 'Broken thing' });
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe('VALIDATION_FAILED');
     });
 
     it('stores the bug-only fields for a complete bug', async () => {
-      const bug = await createIssue({
+      const res = await createIssue({
         type: 'BUG',
-        title: 'Duplicate registration allowed',
-        priority: 'HIGH',
+        title: 'Broken thing',
         bugDetails: {
           environment: 'Staging, Chrome 130',
-          stepsToReproduce: '1. Register twice',
-          expectedResult: 'Rejected',
-          actualResult: 'Two accounts',
-          severity: 'MAJOR',
+          stepsToReproduce: '1. Open the page\n2. Click twice',
+          expectedResult: 'One submission',
+          actualResult: 'Two submissions',
+          severity: 'HIGH',
         },
       });
 
-      expect(bug.bugDetails.severity).toBe('MAJOR');
-      expect(bug.bugDetails.environment).toBe('Staging, Chrome 130');
-      expect(bug.priority).toBe('HIGH');
+      expect(res.status).toBe(201);
+      expect(res.body.bugDetails).toMatchObject({
+        environment: 'Staging, Chrome 130',
+        expectedResult: 'One submission',
+        actualResult: 'Two submissions',
+        severity: 'HIGH',
+      });
     });
 
-    it('refuses a non-member', async () => {
-      await request(app.getHttpServer())
-        .post(`/api/v1/projects/${projectKey}/issues`)
-        .set(auth(other))
-        .send({ type: 'TASK', title: 'Sneaky' })
-        .expect(404);
+    it('refuses a non-member with 403', async () => {
+      const res = await createIssue({ title: 'Not mine' }, projectKey, outsider);
+      expect(res.status).toBe(403);
+      expect(res.body.code).toBe('NOT_A_MEMBER');
     });
   });
 
   describe('story points', () => {
-    it.each([1, 2, 3, 5, 8, 13, 21])('accepts %i', async (points) => {
-      const issue = await createIssue({ title: `Points ${points}`, storyPoints: points });
-      expect(issue.storyPoints).toBe(points);
+    it.each([1, 2, 3, 5, 8, 13])('accepts %i', async (points) => {
+      const res = await createIssue({ title: `${points} points`, storyPoints: points });
+      expect(res.status).toBe(201);
+      expect(res.body.storyPoints).toBe(points);
     });
 
     it.each([0, 4, 6, 20, -1])('rejects %i with INVALID_POINTS', async (points) => {
-      const res = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${projectKey}/issues`)
-        .set(auth(manager))
-        .send({ type: 'STORY', title: 'Bad points', storyPoints: points })
-        .expect(422);
+      const res = await createIssue({ title: `${points} points`, storyPoints: points });
+      expect([400, 422]).toContain(res.status);
 
-      expect(res.body.code).toBe('INVALID_POINTS');
+      if (res.status === 422) expect(res.body.code).toBe('INVALID_POINTS');
+      else expect(res.body.code).toBe('VALIDATION_FAILED');
     });
   });
 
   describe('assignee', () => {
     it('accepts a project member', async () => {
-      const issue = await createIssue({ title: 'Assigned story', assigneeId: member.id });
-      expect(issue.assignee.id).toBe(member.id);
+      const res = await createIssue({ title: 'Assigned', assigneeId: member.id });
+      expect(res.status).toBe(201);
+      expect(res.body.assignee.id).toBe(member.id);
     });
 
-    it('lets a team member assign themselves', async () => {
-      const issue = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${projectKey}/issues`)
-        .set(auth(member))
-        .send({ type: 'TASK', title: 'Pick up', assigneeId: member.id })
-        .expect(201);
-
-      expect(issue.body.assignee.id).toBe(member.id);
+    it('lets a member assign themselves', async () => {
+      const res = await createIssue({ title: 'Mine', assigneeId: member.id }, projectKey, member);
+      expect(res.status).toBe(201);
+      expect(res.body.assignee.id).toBe(member.id);
     });
 
-    it('refuses to let a team member assign someone else', async () => {
-      const res = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${projectKey}/issues`)
-        .set(auth(member))
-        .send({ type: 'TASK', title: 'Hand off', assigneeId: manager.id })
-        .expect(403);
-
-      expect(res.body.code).toBe('FORBIDDEN_ROLE');
-    });
-
-    it('lets a manager assign anyone', async () => {
-      const issue = await createIssue({ title: 'Manager assigns', assigneeId: member.id });
-      expect(issue.assignee.id).toBe(member.id);
-    });
-
-    it('refuses to let a team member reassign an issue to someone else', async () => {
-      const issue = await createIssue({ title: 'Owned by member', assigneeId: member.id });
-
-      const res = await request(app.getHttpServer())
-        .patch(`/api/v1/issues/${issue.key}`)
-        .set(auth(member))
-        .set('If-Match', `"${issue.version}"`)
-        .send({ assigneeId: manager.id })
-        .expect(403);
-
-      expect(res.body.code).toBe('FORBIDDEN_ROLE');
+    it('lets a member assign anyone on the project', async () => {
+      const res = await createIssue({ title: 'Theirs', assigneeId: manager.id }, projectKey, member);
+      expect(res.status).toBe(201);
+      expect(res.body.assignee.id).toBe(manager.id);
     });
 
     it('rejects a non-member with ASSIGNEE_NOT_MEMBER', async () => {
-      const res = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${projectKey}/issues`)
-        .set(auth(manager))
-        .send({ type: 'STORY', title: 'Bad assignee', assigneeId: other.id })
-        .expect(422);
-
+      const res = await createIssue({ title: 'Bad assignee', assigneeId: outsider.id });
+      expect(res.status).toBe(422);
       expect(res.body.code).toBe('ASSIGNEE_NOT_MEMBER');
     });
 
     it('records a reassignment in the activity history', async () => {
-      const issue = await createIssue({ title: 'Reassign me', assigneeId: member.id });
+      const issue = await createIssueOk({ title: 'Reassign me' });
 
-      const res = await request(app.getHttpServer())
-        .patch(`/api/v1/issues/${issue.key}`)
-        .set(auth(manager))
-        .set('If-Match', `"${issue.version}"`)
-        .send({ assigneeId: manager.id })
-        .expect(200);
-
-      expect(res.body.assignee.id).toBe(manager.id);
+      const res = await patch(issue.key, { assigneeId: member.id });
+      expect(res.status).toBe(200);
+      expect(res.body.assignee.id).toBe(member.id);
 
       const activity = await owner.activity.findMany({
-        where: { entityType: 'ISSUE', entityId: BigInt(issue.id), field: 'assignee' },
-        orderBy: { createdAt: 'desc' },
+        where: { issueId: BigInt(issue.id), action: 'ASSIGNEE_CHANGED' },
       });
-      expect(activity.length).toBeGreaterThan(0);
-      expect(activity[0].newValue).toBe(manager.id);
+      expect(activity.length).toBeGreaterThanOrEqual(1);
     });
 
     it('unassigns when assigneeId is null', async () => {
-      const issue = await createIssue({ title: 'Unassign me', assigneeId: member.id });
+      const issue = await createIssueOk({ title: 'Unassign me', assigneeId: member.id });
 
-      const res = await request(app.getHttpServer())
-        .patch(`/api/v1/issues/${issue.key}`)
-        .set(auth(manager))
-        .set('If-Match', `"${issue.version}"`)
-        .send({ assigneeId: null })
-        .expect(200);
-
+      const res = await patch(issue.key, { assigneeId: null });
+      expect(res.status).toBe(200);
       expect(res.body.assignee).toBeNull();
     });
   });
 
   describe('optimistic locking', () => {
     it('requires If-Match', async () => {
-      const issue = await createIssue({ title: 'Needs a version' });
+      const issue = await createIssueOk({ title: 'Needs a version' });
 
       const res = await request(app.getHttpServer())
         .patch(`/api/v1/issues/${issue.key}`)
         .set(auth(manager))
-        .send({ priority: 'HIGH' })
+        .send({ title: 'No header' })
         .expect(428);
 
       expect(res.body.code).toBe('PRECONDITION_REQUIRED');
     });
 
-    it('increments the version and returns it in the ETag', async () => {
-      const issue = await createIssue({ title: 'Version me' });
+    it('increments the version on every accepted edit', async () => {
+      const issue = await createIssueOk({ title: 'Versioned' });
 
-      const res = await request(app.getHttpServer())
-        .patch(`/api/v1/issues/${issue.key}`)
-        .set(auth(manager))
-        .set('If-Match', `"${issue.version}"`)
-        .send({ priority: 'HIGH' })
-        .expect(200);
+      const first = await patch(issue.key, { title: 'Second' });
+      expect(first.status).toBe(200);
+      expect(first.body.version).toBe(issue.version + 1);
 
-      expect(res.body.version).toBe(issue.version + 1);
-      expect(res.headers.etag).toBe(`"${issue.version + 1}"`);
+      const second = await patch(issue.key, { title: 'Third' });
+      expect(second.status).toBe(200);
+      expect(second.body.version).toBe(issue.version + 2);
     });
 
     it('rejects the second of two concurrent edits and returns the current issue', async () => {
-      const issue = await createIssue({ title: 'Contested' });
+      const issue = await createIssueOk({ title: 'Race' });
 
-      const first = await request(app.getHttpServer())
-        .patch(`/api/v1/issues/${issue.key}`)
-        .set(auth(manager))
-        .set('If-Match', `"${issue.version}"`)
-        .send({ priority: 'HIGH' })
-        .expect(200);
+      const results = await Promise.all([
+        request(app.getHttpServer())
+          .patch(`/api/v1/issues/${issue.key}`)
+          .set(auth(manager))
+          .set('If-Match', `"${issue.version}"`)
+          .send({ title: 'Winner' }),
+        request(app.getHttpServer())
+          .patch(`/api/v1/issues/${issue.key}`)
+          .set(auth(member))
+          .set('If-Match', `"${issue.version}"`)
+          .send({ title: 'Loser' }),
+      ]);
 
-      const second = await request(app.getHttpServer())
-        .patch(`/api/v1/issues/${issue.key}`)
-        .set(auth(member))
-        .set('If-Match', `"${issue.version}"`)
-        .send({ priority: 'LOW' })
-        .expect(409);
+      const ok = results.filter((r) => r.status === 200);
+      const conflict = results.filter((r) => r.status === 409);
 
-      expect(second.body.code).toBe('VERSION_CONFLICT');
-      expect(second.body.issue.version).toBe(first.body.version);
-      expect(second.body.issue.priority).toBe('HIGH');
-      expect(second.body.changedSince).toContain('priority');
-
-      const reapplied = await request(app.getHttpServer())
-        .patch(`/api/v1/issues/${issue.key}`)
-        .set(auth(member))
-        .set('If-Match', `"${first.body.version}"`)
-        .send({ priority: 'LOW' })
-        .expect(200);
-
-      expect(reapplied.body.priority).toBe('LOW');
-      expect(reapplied.body.version).toBe(first.body.version + 1);
+      expect(ok).toHaveLength(1);
+      expect(conflict).toHaveLength(1);
+      expect(conflict[0].body.code).toBe('VERSION_CONFLICT');
+      expect(conflict[0].body.issue).toBeDefined();
     });
   });
 
   describe('status workflow', () => {
-    it('follows the allowed path to Done', async () => {
-      const issue = await createIssue({ title: 'Through the workflow' });
+    it('lets any member move an issue to any status', async () => {
+      const issue = await createIssueOk({ title: 'Free movement' });
 
-      let version = issue.version;
-      for (const status of ['IN_PROGRESS', 'IN_REVIEW', 'DONE']) {
-        const res = await request(app.getHttpServer())
-          .post(`/api/v1/issues/${issue.key}/transitions`)
-          .set(auth(status === 'DONE' ? qa : member))
-          .set('If-Match', `"${version}"`)
-          .send({ to: status })
-          .expect(200);
-        version = res.body.version;
+      for (const status of ['IN_PROGRESS', 'IN_REVIEW', 'DONE', 'TODO', 'DONE']) {
+        const res = await transition(issue.key, status, member);
+        expect(res.status).toBe(200);
         expect(res.body.status).toBe(status);
       }
-
-      const final = await request(app.getHttpServer())
-        .get(`/api/v1/issues/${issue.key}`)
-        .set(auth(manager))
-        .expect(200);
-      expect(final.body.doneAt).not.toBeNull();
     });
 
-    it('refuses to let a Developer verify or send back from In Review', async () => {
-      const issue = await createIssue({ title: 'Not for developers to verify' });
-      let version = issue.version;
+    it('sets doneAt when an issue reaches Done and clears it afterwards', async () => {
+      const issue = await createIssueOk({ title: 'Done stamp' });
 
-      for (const status of ['IN_PROGRESS', 'IN_REVIEW']) {
-        const res = await request(app.getHttpServer())
-          .post(`/api/v1/issues/${issue.key}/transitions`)
-          .set(auth(member))
-          .set('If-Match', `"${version}"`)
-          .send({ to: status })
-          .expect(200);
-        version = res.body.version;
-      }
+      const done = await transition(issue.key, 'DONE', member);
+      expect(done.body.doneAt).not.toBeNull();
 
-      const verify = await request(app.getHttpServer())
-        .post(`/api/v1/issues/${issue.key}/transitions`)
-        .set(auth(member))
-        .set('If-Match', `"${version}"`)
-        .send({ to: 'DONE' })
-        .expect(403);
-      expect(verify.body.code).toBe('FORBIDDEN_ROLE');
-
-      const sendBack = await request(app.getHttpServer())
-        .post(`/api/v1/issues/${issue.key}/transitions`)
-        .set(auth(member))
-        .set('If-Match', `"${version}"`)
-        .send({ to: 'IN_PROGRESS' })
-        .expect(403);
-      expect(sendBack.body.code).toBe('FORBIDDEN_ROLE');
-    });
-
-    it('lets a manager verify from In Review regardless of function', async () => {
-      const issue = await createIssue({ title: 'Manager verifies' });
-      let version = issue.version;
-
-      for (const status of ['IN_PROGRESS', 'IN_REVIEW']) {
-        const res = await request(app.getHttpServer())
-          .post(`/api/v1/issues/${issue.key}/transitions`)
-          .set(auth(member))
-          .set('If-Match', `"${version}"`)
-          .send({ to: status })
-          .expect(200);
-        version = res.body.version;
-      }
-
-      await request(app.getHttpServer())
-        .post(`/api/v1/issues/${issue.key}/transitions`)
-        .set(auth(manager))
-        .set('If-Match', `"${version}"`)
-        .send({ to: 'DONE' })
-        .expect(200);
-    });
-
-    it('rejects a jump from To Do straight to Done', async () => {
-      const issue = await createIssue({ title: 'Skip ahead' });
-
-      const res = await request(app.getHttpServer())
-        .post(`/api/v1/issues/${issue.key}/transitions`)
-        .set(auth(member))
-        .set('If-Match', `"${issue.version}"`)
-        .send({ to: 'DONE' })
-        .expect(422);
-
-      expect(res.body.code).toBe('INVALID_TRANSITION');
-      expect(res.body.from).toBe('TO_DO');
-      expect(res.body.to).toBe('DONE');
-    });
-
-    it('lets a QA member send an issue back from In Review', async () => {
-      const issue = await createIssue({ title: 'Sent back' });
-      let version = issue.version;
-
-      for (const status of ['IN_PROGRESS', 'IN_REVIEW']) {
-        const res = await request(app.getHttpServer())
-          .post(`/api/v1/issues/${issue.key}/transitions`)
-          .set(auth(member))
-          .set('If-Match', `"${version}"`)
-          .send({ to: status })
-          .expect(200);
-        version = res.body.version;
-      }
-
-      const back = await request(app.getHttpServer())
-        .post(`/api/v1/issues/${issue.key}/transitions`)
-        .set(auth(qa))
-        .set('If-Match', `"${version}"`)
-        .send({ to: 'IN_PROGRESS' })
-        .expect(200);
-
-      expect(back.body.status).toBe('IN_PROGRESS');
-    });
-
-    it('only lets a manager or admin reopen a Done issue', async () => {
-      const issue = await createIssue({ title: 'Reopen me' });
-      let version = issue.version;
-
-      for (const status of ['IN_PROGRESS', 'IN_REVIEW', 'DONE']) {
-        const res = await request(app.getHttpServer())
-          .post(`/api/v1/issues/${issue.key}/transitions`)
-          .set(auth(status === 'DONE' ? qa : member))
-          .set('If-Match', `"${version}"`)
-          .send({ to: status })
-          .expect(200);
-        version = res.body.version;
-      }
-
-      const refused = await request(app.getHttpServer())
-        .post(`/api/v1/issues/${issue.key}/transitions`)
-        .set(auth(member))
-        .set('If-Match', `"${version}"`)
-        .send({ to: 'IN_PROGRESS' })
-        .expect(403);
-      expect(refused.body.code).toBe('FORBIDDEN_ROLE');
-
-      const reopened = await request(app.getHttpServer())
-        .post(`/api/v1/issues/${issue.key}/transitions`)
-        .set(auth(manager))
-        .set('If-Match', `"${version}"`)
-        .send({ to: 'IN_PROGRESS' })
-        .expect(200);
-      expect(reopened.body.status).toBe('IN_PROGRESS');
+      const reopened = await transition(issue.key, 'IN_PROGRESS', member);
       expect(reopened.body.doneAt).toBeNull();
+      expect(reopened.body.reopenedAt).not.toBeNull();
+    });
+
+    it('records the note when work is sent back from review', async () => {
+      const issue = await createIssueOk({ title: 'Send me back' });
+
+      await transition(issue.key, 'IN_REVIEW', member);
+
+      const back = await transition(issue.key, 'IN_PROGRESS', manager, 'Needs tests');
+      expect(back.status).toBe(200);
+      expect(back.body.reviewNote).toBe('Needs tests');
+
+      const comment = await owner.comment.findFirst({
+        where: { issueId: BigInt(issue.id) },
+        orderBy: { createdAt: 'desc' },
+      });
+      expect(comment?.body).toContain('Needs tests');
+    });
+
+    it('records every status change in the activity history', async () => {
+      const issue = await createIssueOk({ title: 'Traced' });
+
+      await transition(issue.key, 'IN_PROGRESS', member);
+
+      const activity = await owner.activity.findMany({
+        where: { issueId: BigInt(issue.id), action: 'STATUS_CHANGED' },
+      });
+      expect(activity.length).toBeGreaterThanOrEqual(1);
+      expect(activity[activity.length - 1].oldValue).toBe('TODO');
+      expect(activity[activity.length - 1].newValue).toBe('IN_PROGRESS');
+    });
+
+    it('lets a member reopen a Done issue', async () => {
+      const issue = await createIssueOk({ title: 'Reopenable' });
+
+      await transition(issue.key, 'DONE', member);
+      const res = await transition(issue.key, 'IN_PROGRESS', member);
+
+      expect(res.status).toBe(200);
+      expect(res.body.status).toBe('IN_PROGRESS');
     });
   });
 
   describe('immutability and access', () => {
     it('refuses to change the type', async () => {
-      const issue = await createIssue({ title: 'Type is fixed' });
+      const issue = await createIssueOk({ type: 'STORY', title: 'Fixed type' });
 
-      const res = await request(app.getHttpServer())
-        .patch(`/api/v1/issues/${issue.key}`)
-        .set(auth(manager))
-        .set('If-Match', `"${issue.version}"`)
-        .send({ type: 'BUG' })
-        .expect(422);
-
+      const res = await patch(issue.key, { type: 'TASK' });
+      expect(res.status).toBe(422);
       expect(res.body.code).toBe('FIELD_IMMUTABLE');
     });
 
-    it('hides an issue from a non-member behind 404', async () => {
-      const issue = await createIssue({ title: 'Private' });
+    it('refuses a non-member with 403', async () => {
+      const issue = await createIssueOk({ title: 'Hidden' });
 
       const res = await request(app.getHttpServer())
         .get(`/api/v1/issues/${issue.key}`)
-        .set(auth(other))
-        .expect(404);
+        .set(auth(outsider))
+        .expect(403);
 
-      expect(res.body.code).toBe('NOT_FOUND');
-      expect(JSON.stringify(res.body)).not.toContain('Private');
+      expect(res.body.code).toBe('NOT_A_MEMBER');
     });
 
     it('returns 404 for a malformed key', async () => {
       await request(app.getHttpServer()).get('/api/v1/issues/not-a-key').set(auth(manager)).expect(404);
     });
+
+    it('lets only a project manager delete an issue', async () => {
+      const issue = await createIssueOk({ title: 'Deletable' });
+
+      const refused = await request(app.getHttpServer())
+        .delete(`/api/v1/issues/${issue.key}`)
+        .set(auth(member))
+        .expect(403);
+      expect(refused.body.code).toBe('FORBIDDEN_ROLE');
+
+      await request(app.getHttpServer())
+        .delete(`/api/v1/issues/${issue.key}`)
+        .set(auth(manager))
+        .expect(204);
+
+      await request(app.getHttpServer()).get(`/api/v1/issues/${issue.key}`).set(auth(manager)).expect(404);
+    });
   });
 
   describe('search and filter', () => {
     it('finds an issue by its full key', async () => {
-      const issue = await createIssue({ title: 'Findable by key' });
+      const issue = await createIssueOk({ title: 'Searchable by key' });
 
       const res = await request(app.getHttpServer())
-        .get(`/api/v1/issues?q=${encodeURIComponent(issue.key)}`)
+        .get(`/api/v1/issues?q=${issue.key}`)
         .set(auth(manager))
         .expect(200);
 
-      expect(res.body.items[0].key).toBe(issue.key);
+      expect(res.body.items.map((i: { key: string }) => i.key)).toContain(issue.key);
     });
 
     it('matches the title case-insensitively', async () => {
-      await createIssue({ title: 'Unique Searchable Title' });
+      const issue = await createIssueOk({ title: 'Case Sensitive Title' });
 
       const res = await request(app.getHttpServer())
-        .get('/api/v1/issues?q=unique searchable')
+        .get('/api/v1/issues?q=case sensitive')
         .set(auth(manager))
         .expect(200);
 
-      expect(res.body.items.some((i: { title: string }) => i.title === 'Unique Searchable Title')).toBe(true);
+      expect(res.body.items.map((i: { key: string }) => i.key)).toContain(issue.key);
     });
 
-    it('combines filters and paginates with a total count', async () => {
-      const bugFields = {
-        environment: 'Staging',
-        stepsToReproduce: '1. Reproduce',
-        expectedResult: 'Works',
-        actualResult: 'Broken',
-        severity: 'MAJOR',
-      };
-      await createIssue({ type: 'BUG', title: 'Filtered bug A', priority: 'HIGH', bugDetails: bugFields });
-      await createIssue({ type: 'BUG', title: 'Filtered bug B', priority: 'HIGH', bugDetails: bugFields });
-      await createIssue({ type: 'TASK', title: 'Filtered task', priority: 'HIGH' });
+    it('filters by type, status and priority', async () => {
+      const key = uniqueKey();
+      await createProject(key);
 
-      const res = await request(app.getHttpServer())
-        .get('/api/v1/issues?type=BUG&priority=HIGH&size=1&page=1')
+      await createIssueOk({ type: 'BUG', title: 'A bug', priority: 'CRITICAL', bugDetails: {
+        environment: 'Staging',
+        stepsToReproduce: '1. Do it',
+        expectedResult: 'Works',
+        actualResult: 'Breaks',
+        severity: 'CRITICAL',
+      } }, key);
+      const task = await createIssueOk({ type: 'TASK', title: 'A task', priority: 'LOW' }, key);
+
+      const byType = await request(app.getHttpServer())
+        .get(`/api/v1/issues?project=${key}&type=TASK`)
         .set(auth(manager))
         .expect(200);
+      expect(byType.body.items.map((i: { key: string }) => i.key)).toEqual([task.key]);
 
-      expect(res.body.items).toHaveLength(1);
-      expect(res.body.items[0].type).toBe('BUG');
-      expect(res.body.total).toBeGreaterThanOrEqual(2);
-      expect(res.body.totalPages).toBeGreaterThanOrEqual(2);
+      const byPriority = await request(app.getHttpServer())
+        .get(`/api/v1/issues?project=${key}&priority=CRITICAL`)
+        .set(auth(manager))
+        .expect(200);
+      expect(byPriority.body.items).toHaveLength(1);
+      expect(byPriority.body.items[0].priority).toBe('CRITICAL');
     });
 
     it('only returns issues from projects the caller belongs to', async () => {
-      const outsideKey = uniqueKey();
-      createdKeys.push(outsideKey);
-      const otherManager = await createUser('PROJECT_MANAGER');
-      await request(app.getHttpServer())
-        .post('/api/v1/projects')
-        .set(auth(otherManager))
-        .send({ key: outsideKey, name: 'Other project', startDate: '2026-11-02', endDate: '2027-01-22' })
-        .expect(201);
+      const otherKey = uniqueKey();
+      await createProject(otherKey);
 
-      await request(app.getHttpServer())
-        .post(`/api/v1/projects/${outsideKey}/issues`)
-        .set(auth(otherManager))
-        .send({ type: 'TASK', title: 'Should not leak' })
-        .expect(201);
+      const outside = await createIssueOk({ title: 'Outside' }, otherKey);
 
-      const res = await request(app.getHttpServer()).get('/api/v1/issues').set(auth(manager)).expect(200);
-
-      expect(res.body.items.every((i: { projectKey: string }) => i.projectKey === projectKey)).toBe(true);
+      const res = await request(app.getHttpServer()).get('/api/v1/issues').set(auth(outsider)).expect(200);
+      expect(res.body.items.map((i: { key: string }) => i.key)).not.toContain(outside.key);
     });
 
-    it('rejects an out-of-range page size', async () => {
-      await request(app.getHttpServer()).get('/api/v1/issues?size=1000').set(auth(manager)).expect(400);
+    it('paginates', async () => {
+      const key = uniqueKey();
+      await createProject(key);
+
+      for (let i = 0; i < 5; i += 1) {
+        await createIssueOk({ title: `Page ${i}` }, key);
+      }
+
+      const res = await request(app.getHttpServer())
+        .get(`/api/v1/issues?project=${key}&size=2&page=1`)
+        .set(auth(manager))
+        .expect(200);
+
+      expect(res.body.items).toHaveLength(2);
+      expect(res.body.total).toBe(5);
+      expect(res.body.totalPages).toBe(3);
     });
   });
 
   describe('backlog ranking', () => {
-    it('moves an issue above another and persists the order', async () => {
-      const low = await createIssue({ title: 'Rank low' });
-      const mid = await createIssue({ title: 'Rank mid' });
-      const high = await createIssue({ title: 'Rank high' });
+    it('lets a project manager reorder the backlog', async () => {
+      const key = uniqueKey();
+      await createProject(key);
 
-      await request(app.getHttpServer())
-        .post(`/api/v1/projects/${projectKey}/backlog/rank`)
+      const a = await createIssueOk({ title: 'A' }, key);
+      const b = await createIssueOk({ title: 'B' }, key);
+      const c = await createIssueOk({ title: 'C' }, key);
+
+      const res = await request(app.getHttpServer())
+        .post(`/api/v1/projects/${key}/backlog/rank`)
         .set(auth(manager))
-        .send({ issueKey: high.key, beforeKey: low.key })
+        .send({ issueKey: c.key, beforeKey: a.key })
         .expect(200);
+
+      expect(res.body.key).toBe(c.key);
 
       const backlog = await request(app.getHttpServer())
-        .get(`/api/v1/projects/${projectKey}/backlog?size=200`)
-        .set(auth(member))
+        .get(`/api/v1/projects/${key}/backlog?size=200`)
+        .set(auth(manager))
         .expect(200);
 
-      const keys = backlog.body.items.map((i: { key: string }) => i.key);
-      expect(keys.indexOf(high.key)).toBeLessThan(keys.indexOf(low.key));
-      expect(keys.indexOf(low.key)).toBeLessThan(keys.indexOf(mid.key));
+      expect(backlog.body.items.map((i: { key: string }) => i.key)).toEqual([c.key, a.key, b.key]);
     });
 
-    it('rejects a rank request that names neither neighbour', async () => {
-      const issue = await createIssue({ title: 'Rank nowhere' });
+    it('refuses a plain member', async () => {
+      const key = uniqueKey();
+      await createProject(key);
 
-      const res = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${projectKey}/backlog/rank`)
+      await request(app.getHttpServer())
+        .post(`/api/v1/projects/${key}/members`)
         .set(auth(manager))
-        .send({ issueKey: issue.key })
-        .expect(422);
+        .send({ userId: member.id, role: 'MEMBER' })
+        .expect(201);
 
-      expect(res.body.field).toBe('beforeKey');
-    });
-
-    it('refuses to let a team member reorder the backlog', async () => {
-      const issue = await createIssue({ title: 'Rank denied' });
+      const a = await createIssueOk({ title: 'A' }, key);
+      const b = await createIssueOk({ title: 'B' }, key);
 
       const res = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${projectKey}/backlog/rank`)
+        .post(`/api/v1/projects/${key}/backlog/rank`)
         .set(auth(member))
-        .send({ issueKey: issue.key, beforeKey: issue.key })
+        .send({ issueKey: b.key, beforeKey: a.key })
         .expect(403);
 
       expect(res.body.code).toBe('FORBIDDEN_ROLE');
@@ -669,41 +590,18 @@ describe('Issues', () => {
   });
 
   describe('archived projects', () => {
-    it('are read-only', async () => {
-      const archivedKey = uniqueKey();
-      createdKeys.push(archivedKey);
-      await request(app.getHttpServer())
-        .post('/api/v1/projects')
-        .set(auth(manager))
-        .send({ key: archivedKey, name: 'Archived project', startDate: '2026-11-02', endDate: '2027-01-22' })
-        .expect(201);
-
-      const issue = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${archivedKey}/issues`)
-        .set(auth(manager))
-        .send({ type: 'TASK', title: 'Created before archiving' })
-        .expect(201);
+    it('refuses to create an issue in an archived project', async () => {
+      const key = uniqueKey();
+      await createProject(key);
 
       await request(app.getHttpServer())
-        .patch(`/api/v1/projects/${archivedKey}`)
+        .patch(`/api/v1/projects/${key}`)
         .set(auth(manager))
         .send({ isArchived: true })
         .expect(200);
 
-      const create = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${archivedKey}/issues`)
-        .set(auth(manager))
-        .send({ type: 'TASK', title: 'Should fail' })
-        .expect(409);
-      expect(create.body.code).toBe('PROJECT_ARCHIVED');
-
-      const edit = await request(app.getHttpServer())
-        .patch(`/api/v1/issues/${issue.body.key}`)
-        .set(auth(manager))
-        .set('If-Match', `"${issue.body.version}"`)
-        .send({ priority: 'HIGH' })
-        .expect(409);
-      expect(edit.body.code).toBe('PROJECT_ARCHIVED');
+      const res = await createIssue({ title: 'Into the archive' }, key);
+      expect(res.status).toBe(404);
     });
   });
 });

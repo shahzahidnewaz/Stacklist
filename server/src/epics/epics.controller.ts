@@ -16,6 +16,16 @@ export class EpicsController {
     return this.epics.list(key, actor);
   }
 
+  @Post()
+  @ApiOperation({ summary: 'Create an epic' })
+  async create(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('key') key: string,
+    @Body() dto: CreateEpicDto,
+  ) {
+    return this.epics.create(key, actor, dto);
+  }
+
   @Get(':epicNumber')
   @ApiOperation({ summary: 'Epic detail with its issues' })
   @ApiResponse({ status: 404, description: 'NOT_FOUND, also when the caller is not a member' })
@@ -27,57 +37,47 @@ export class EpicsController {
     return this.epics.detail(key, Number(epicNumber), actor);
   }
 
-  @Post()
-  @ApiOperation({ summary: 'Create an epic' })
-  async create(
-    @CurrentUser() actor: AuthenticatedUser,
-    @Param('key') key: string,
-    @Body() dto: CreateEpicDto,
-  ) {
-    return this.epics.create(key, actor, dto);
-  }
-
-  @Patch(':epicKey')
+  @Patch(':epicNumber')
   @ApiOperation({ summary: 'Rename an epic or change its description' })
   async update(
     @CurrentUser() actor: AuthenticatedUser,
     @Param('key') key: string,
-    @Param('epicKey') epicKey: string,
+    @Param('epicNumber') epicNumber: string,
     @Body() dto: UpdateEpicDto,
   ) {
-    return this.epics.update(key, epicKey, actor, dto);
+    return this.epics.update(key, Number(epicNumber), actor, dto);
   }
 
-  @Delete(':epicKey')
+  @Delete(':epicNumber')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: 'Delete an epic; its issues return to no epic' })
+  @ApiOperation({ summary: 'Delete an epic; its issues return to no epic; managers only' })
   async remove(
     @CurrentUser() actor: AuthenticatedUser,
     @Param('key') key: string,
-    @Param('epicKey') epicKey: string,
+    @Param('epicNumber') epicNumber: string,
   ): Promise<void> {
-    await this.epics.remove(key, epicKey, actor);
+    await this.epics.remove(key, Number(epicNumber), actor);
   }
 
-  @Post(':epicKey/issues')
+  @Post(':epicNumber/issues')
   @ApiOperation({ summary: 'Put an issue in this epic' })
   async assign(
     @CurrentUser() actor: AuthenticatedUser,
     @Param('key') key: string,
-    @Param('epicKey') epicKey: string,
+    @Param('epicNumber') epicNumber: string,
     @Body() dto: AssignIssueDto,
   ) {
-    return this.epics.assignIssue(key, epicKey, dto.issueKey, actor);
+    return this.epics.assignIssue(key, Number(epicNumber), dto.issueKey, actor);
   }
 
-  @Delete(':epicKey/issues/:issueKey')
+  @Delete(':epicNumber/issues/:issueKey')
   @ApiOperation({ summary: 'Take an issue out of this epic' })
   async unassign(
     @CurrentUser() actor: AuthenticatedUser,
     @Param('key') key: string,
-    @Param('epicKey') epicKey: string,
+    @Param('epicNumber') epicNumber: string,
     @Param('issueKey') issueKey: string,
   ) {
-    return this.epics.unassignIssue(key, issueKey, actor);
+    return this.epics.unassignIssue(key, Number(epicNumber), issueKey, actor);
   }
 }

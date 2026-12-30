@@ -1,20 +1,22 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayNotEmpty,
   IsArray,
   IsInt,
+  IsNotEmpty,
   IsOptional,
   IsString,
   MaxLength,
   Min,
-  MinLength,
 } from 'class-validator';
 
 export class CreateEpicDto {
   @ApiProperty({ example: 'Checkout redesign' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
-  @MinLength(1)
+  @IsNotEmpty()
   @MaxLength(120)
   name!: string;
 
@@ -28,8 +30,9 @@ export class CreateEpicDto {
 export class UpdateEpicDto {
   @ApiProperty({ required: false })
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
-  @MinLength(1)
+  @IsNotEmpty()
   @MaxLength(120)
   name?: string;
 
@@ -43,7 +46,7 @@ export class UpdateEpicDto {
 export class AssignIssueDto {
   @ApiProperty({ example: 'ECOM-101' })
   @IsString()
-  @MinLength(1)
+  @IsNotEmpty()
   @MaxLength(40)
   issueKey!: string;
 }

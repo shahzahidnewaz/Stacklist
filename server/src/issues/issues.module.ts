@@ -1,10 +1,13 @@
 import { Module } from '@nestjs/common';
-import { ProjectsModule } from '../projects/projects.module';
+import { AccessModule } from '../access/access.module';
+import { ActivityModule } from '../activity/activity.module';
+import { NotificationsModule } from '../notifications/notifications.module';
+import { TimeModule } from '../time/time.module';
 import { IssuesController } from './issues.controller';
 import { IssuesService } from './issues.service';
 
 @Module({
-  imports: [ProjectsModule],
+  imports: [AccessModule, ActivityModule, NotificationsModule, TimeModule],
   controllers: [IssuesController],
   providers: [IssuesService],
   exports: [IssuesService],

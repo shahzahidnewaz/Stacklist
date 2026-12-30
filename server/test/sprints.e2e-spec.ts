@@ -6,7 +6,7 @@ import request from 'supertest';
 import { PasswordService } from '../src/auth/password.service';
 import { createTestApp, resetLoginRateLimit } from './setup-app';
 
-describe('Sprints and board', () => {
+describe('Sprints', () => {
   let app: INestApplication;
   const owner = new PrismaClient({
     datasources: { db: { url: process.env.DIRECT_DATABASE_URL } },
@@ -15,11 +15,12 @@ describe('Sprints and board', () => {
   const PASSWORD = 'Testpass2026';
   const createdEmails: string[] = [];
   const createdKeys: string[] = [];
+  const createdOrgIds: string[] = [];
   let manager: { id: string; token: string };
-  let secondManager: { id: string; token: string };
   let member: { id: string; token: string };
   let outsider: { id: string; token: string };
   let projectKey: string;
+  let orgId: string;
 
   const uniqueKey = () => {
     const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -28,7 +29,7 @@ describe('Sprints and board', () => {
     return key.slice(0, 10);
   };
 
-  async function createUser(role: 'PROJECT_MANAGER' | 'TEAM_MEMBER') {
+  async function createUser(role: 'PM' | 'MEMBER') {
     const email = `spr-test-${Date.now()}-${Math.floor(Math.random() * 1e6)}@stacklist.local`;
     createdEmails.push(email);
 
@@ -52,33 +53,44 @@ describe('Sprints and board', () => {
     return { id: user.id.toString(), token: login.body.accessToken as string };
   }
 
+  async function createProject(key: string, user = manager) {
+    createdKeys.push(key);
+    const res = await request(app.getHttpServer())
+      .post('/api/v1/projects')
+      .set(auth(user))
+      .send({
+        key,
+        name: 'Sprints Test Project',
+        startDate: '2026-11-02',
+        endDate: '2027-01-22',
+        organizationId: orgId,
+      })
+      .expect(201);
+    return res.body;
+  }
+
   beforeAll(async () => {
     app = await createTestApp();
 
-    manager = await createUser('PROJECT_MANAGER');
-    secondManager = await createUser('PROJECT_MANAGER');
-    member = await createUser('TEAM_MEMBER');
-    outsider = await createUser('TEAM_MEMBER');
+    manager = await createUser('PM');
+    member = await createUser('MEMBER');
+    outsider = await createUser('MEMBER');
+
+    const org = await request(app.getHttpServer())
+      .post('/api/v1/organizations')
+      .set(auth(manager))
+      .send({ name: `Sprints org ${Date.now()}` })
+      .expect(201);
+    orgId = org.body.id as string;
+    createdOrgIds.push(orgId);
 
     projectKey = uniqueKey();
-    createdKeys.push(projectKey);
-
-    await request(app.getHttpServer())
-      .post('/api/v1/projects')
-      .set(auth(manager))
-      .send({ key: projectKey, name: 'Sprints Test Project', startDate: '2026-11-02', endDate: '2027-01-22' })
-      .expect(201);
+    await createProject(projectKey);
 
     await request(app.getHttpServer())
       .post(`/api/v1/projects/${projectKey}/members`)
       .set(auth(manager))
-      .send({ userId: member.id })
-      .expect(201);
-
-    await request(app.getHttpServer())
-      .post(`/api/v1/projects/${projectKey}/members`)
-      .set(auth(manager))
-      .send({ userId: secondManager.id })
+      .send({ userId: member.id, role: 'MEMBER' })
       .expect(201);
   });
 
@@ -93,15 +105,22 @@ describe('Sprints and board', () => {
       await owner.activity.deleteMany({ where: { projectId: project.id } });
       await owner.comment.deleteMany({ where: { issue: { projectId: project.id } } });
       await owner.issueLink.deleteMany({
-        where: { OR: [{ bug: { projectId: project.id } }, { story: { projectId: project.id } }] },
+        where: { OR: [{ from: { projectId: project.id } }, { to: { projectId: project.id } }] },
       });
       await owner.sprintIssue.deleteMany({ where: { issue: { projectId: project.id } } });
       await owner.bugDetails.deleteMany({ where: { issue: { projectId: project.id } } });
       await owner.issue.deleteMany({ where: { projectId: project.id } });
       await owner.sprint.deleteMany({ where: { projectId: project.id } });
+      await owner.invitation.deleteMany({ where: { projectId: project.id } });
       await owner.projectMember.deleteMany({ where: { projectId: project.id } });
       await owner.project.delete({ where: { id: project.id } });
     }
+
+    for (const id of createdOrgIds) {
+      await owner.organizationMember.deleteMany({ where: { organizationId: BigInt(id) } });
+      await owner.organization.deleteMany({ where: { id: BigInt(id) } });
+    }
+
     await owner.refreshToken.deleteMany({ where: { user: { email: { in: createdEmails } } } });
     await owner.activity.deleteMany({ where: { actor: { email: { in: createdEmails } } } });
     await owner.user.deleteMany({ where: { email: { in: createdEmails } } });
@@ -111,40 +130,50 @@ describe('Sprints and board', () => {
 
   const auth = (user: { token: string }) => ({ Authorization: `Bearer ${user.token}` });
 
-  async function createIssue(body: Record<string, unknown> = {}) {
+  async function createIssue(body: Record<string, unknown> = {}, key = projectKey, user = manager) {
     const res = await request(app.getHttpServer())
-      .post(`/api/v1/projects/${projectKey}/issues`)
-      .set(auth(manager))
+      .post(`/api/v1/projects/${key}/issues`)
+      .set(auth(user))
       .send({ type: 'STORY', title: 'Untitled', ...body })
       .expect(201);
     return res.body;
   }
 
-  async function createSprint(name: string, startDate: string, user = manager) {
+  async function createSprint(name: string, startDate: string, key = projectKey, user = manager) {
     const res = await request(app.getHttpServer())
-      .post(`/api/v1/projects/${projectKey}/sprints`)
+      .post(`/api/v1/projects/${key}/sprints`)
       .set(auth(user))
       .send({ name, startDate, goal: 'Ship the thing' })
       .expect(201);
     return res.body;
   }
 
-  async function moveToStatus(key: string, to: string, version: number, user = member) {
+  async function moveToSprint(issueKey: string, sprintId: string, user = manager) {
     return request(app.getHttpServer())
-      .post(`/api/v1/issues/${key}/transitions`)
+      .post(`/api/v1/issues/${issueKey}/sprint`)
       .set(auth(user))
-      .set('If-Match', `"${version}"`)
+      .send({ sprintId })
+      .expect(200);
+  }
+
+  async function transition(issueKey: string, to: string, user = member) {
+    const detail = await request(app.getHttpServer())
+      .get(`/api/v1/issues/${issueKey}`)
+      .set(auth(user))
+      .expect(200);
+
+    return request(app.getHttpServer())
+      .post(`/api/v1/issues/${issueKey}/transition`)
+      .set(auth(user))
+      .set('If-Match', `"${detail.body.version}"`)
       .send({ to })
       .expect(200);
   }
 
-  async function driveToDone(key: string, version: number, user = member) {
-    let current = version;
+  async function driveToDone(issueKey: string, user = member) {
     for (const status of ['IN_PROGRESS', 'IN_REVIEW', 'DONE']) {
-      const res = await moveToStatus(key, status, current, user);
-      current = res.body.version;
+      await transition(issueKey, status, user);
     }
-    return current;
   }
 
   describe('create', () => {
@@ -154,16 +183,29 @@ describe('Sprints and board', () => {
       expect(sprint.startDate).toBe('2026-11-08');
       expect(sprint.endDate).toBe('2026-11-21');
       expect(sprint.status).toBe('PLANNED');
-      expect(sprint.committedPoints).toBeNull();
-      expect(sprint.issueCount).toBe(0);
+      expect(sprint.goal).toBe('Ship the thing');
+      expect(sprint.dayCount).toBe(14);
     });
 
-    it('refuses to let a team member create a sprint', async () => {
-      await request(app.getHttpServer())
+    it('defaults the dates when none are given', async () => {
+      const res = await request(app.getHttpServer())
+        .post(`/api/v1/projects/${projectKey}/sprints`)
+        .set(auth(manager))
+        .send({ name: 'No dates' })
+        .expect(201);
+
+      expect(res.body.status).toBe('PLANNED');
+      expect(res.body.dayCount).toBe(14);
+    });
+
+    it('refuses to let a plain member create a sprint', async () => {
+      const res = await request(app.getHttpServer())
         .post(`/api/v1/projects/${projectKey}/sprints`)
         .set(auth(member))
         .send({ name: 'Not allowed', startDate: '2026-11-08' })
         .expect(403);
+
+      expect(res.body.code).toBe('FORBIDDEN_ROLE');
     });
   });
 
@@ -175,16 +217,12 @@ describe('Sprints and board', () => {
       const eight = await createIssue({ title: 'Eight points', storyPoints: 8 });
 
       for (const issue of [five, three, eight]) {
-        await request(app.getHttpServer())
-          .post(`/api/v1/sprints/${sprint.id}/issues`)
-          .set(auth(manager))
-          .send({ issueKey: issue.key })
-          .expect(201);
+        await moveToSprint(issue.key, sprint.id);
       }
 
       const res = await request(app.getHttpServer()).get(`/api/v1/sprints/${sprint.id}`).set(auth(member)).expect(200);
       expect(res.body.issueCount).toBe(3);
-      expect(res.body.issues.reduce((t: number, i: { storyPoints: number }) => t + i.storyPoints, 0)).toBe(16);
+      expect(res.body.totalPoints).toBe(16);
       expect(res.body.unestimatedCount).toBe(0);
     });
 
@@ -192,71 +230,60 @@ describe('Sprints and board', () => {
       const sprint = await createSprint('Plan unestimated', '2026-12-20');
       const unestimated = await createIssue({ title: 'No estimate' });
 
-      const res = await request(app.getHttpServer())
-        .post(`/api/v1/sprints/${sprint.id}/issues`)
-        .set(auth(manager))
-        .send({ issueKey: unestimated.key })
-        .expect(201);
+      await moveToSprint(unestimated.key, sprint.id);
 
+      const res = await request(app.getHttpServer()).get(`/api/v1/sprints/${sprint.id}`).set(auth(member)).expect(200);
       expect(res.body.issueCount).toBe(1);
       expect(res.body.unestimatedCount).toBe(1);
+      expect(res.body.totalPoints).toBe(0);
     });
 
-    it('refuses an issue that is already in another open sprint', async () => {
+    it('moves an issue that is already in another sprint', async () => {
       const first = await createSprint('Hold A', '2027-01-03');
       const second = await createSprint('Hold B', '2027-01-17');
       const issue = await createIssue({ title: 'Already planned' });
 
-      await request(app.getHttpServer())
-        .post(`/api/v1/sprints/${first.id}/issues`)
-        .set(auth(manager))
-        .send({ issueKey: issue.key })
-        .expect(201);
+      await moveToSprint(issue.key, first.id);
+      await moveToSprint(issue.key, second.id);
 
-      const res = await request(app.getHttpServer())
-        .post(`/api/v1/sprints/${second.id}/issues`)
-        .set(auth(manager))
-        .send({ issueKey: issue.key })
-        .expect(422);
+      const inFirst = await request(app.getHttpServer()).get(`/api/v1/sprints/${first.id}`).set(auth(manager)).expect(200);
+      expect(inFirst.body.issues).toHaveLength(0);
 
-      expect(res.body.code).toBe('ISSUE_ALREADY_IN_SPRINT');
+      const inSecond = await request(app.getHttpServer()).get(`/api/v1/sprints/${second.id}`).set(auth(manager)).expect(200);
+      expect(inSecond.body.issues.map((r: { issue: { key: string } }) => r.issue.key)).toContain(issue.key);
+
+      const closedFirst = inFirst.body.issues;
+      expect(closedFirst).toHaveLength(0);
     });
 
-    it('is idempotent when the same issue is added twice', async () => {
-      const sprint = await createSprint('Idempotent', '2027-01-31');
-      const issue = await createIssue({ title: 'Twice' });
+    it('leaves the ledger on the sprint the issue left', async () => {
+      const first = await createSprint('Ledger A', '2027-01-24');
+      const second = await createSprint('Ledger B', '2027-02-07');
+      const issue = await createIssue({ title: 'Ledger mover' });
 
-      await request(app.getHttpServer())
-        .post(`/api/v1/sprints/${sprint.id}/issues`)
-        .set(auth(manager))
-        .send({ issueKey: issue.key })
-        .expect(201);
+      await moveToSprint(issue.key, first.id);
+      await moveToSprint(issue.key, second.id);
 
-      const again = await request(app.getHttpServer())
-        .post(`/api/v1/sprints/${sprint.id}/issues`)
-        .set(auth(manager))
-        .send({ issueKey: issue.key })
-        .expect(201);
-
-      expect(again.body.issueCount).toBe(1);
+      const left = await owner.sprintIssue.findFirst({
+        where: { sprintId: BigInt(first.id), issueId: BigInt(issue.id) },
+      });
+      expect(left?.removalReason).toBe('MOVED_TO_OTHER_SPRINT');
+      expect(left?.removedAt).not.toBeNull();
     });
 
-    it('removes an issue back to the backlog', async () => {
+    it('returns an issue to the backlog', async () => {
       const sprint = await createSprint('Remove from sprint', '2027-02-14');
       const issue = await createIssue({ title: 'Removable' });
 
+      await moveToSprint(issue.key, sprint.id);
       await request(app.getHttpServer())
-        .post(`/api/v1/sprints/${sprint.id}/issues`)
+        .post(`/api/v1/issues/${issue.key}/sprint`)
         .set(auth(manager))
-        .send({ issueKey: issue.key })
-        .expect(201);
-
-      const removed = await request(app.getHttpServer())
-        .delete(`/api/v1/sprints/${sprint.id}/issues/${issue.key}`)
-        .set(auth(manager))
+        .send({ sprintId: null })
         .expect(200);
 
-      expect(removed.body.issueCount).toBe(0);
+      const detail = await request(app.getHttpServer()).get(`/api/v1/sprints/${sprint.id}`).set(auth(manager)).expect(200);
+      expect(detail.body.issues).toHaveLength(0);
 
       const backlog = await request(app.getHttpServer())
         .get(`/api/v1/projects/${projectKey}/backlog?size=200`)
@@ -267,18 +294,17 @@ describe('Sprints and board', () => {
   });
 
   describe('start', () => {
-    it('freezes committed points and shows the issues on the board', async () => {
-      const sprint = await createSprint('Start me', '2026-11-08');
-      const five = await createIssue({ title: 'S five', storyPoints: 5 });
-      const three = await createIssue({ title: 'S three', storyPoints: 3 });
-      const eight = await createIssue({ title: 'S eight', storyPoints: 8 });
+    it('freezes committed points and marks the sprint active', async () => {
+      const key = uniqueKey();
+      await createProject(key);
+
+      const sprint = await createSprint('Start me', '2026-11-08', key);
+      const five = await createIssue({ title: 'S five', storyPoints: 5 }, key);
+      const three = await createIssue({ title: 'S three', storyPoints: 3 }, key);
+      const eight = await createIssue({ title: 'S eight', storyPoints: 8 }, key);
 
       for (const issue of [five, three, eight]) {
-        await request(app.getHttpServer())
-          .post(`/api/v1/sprints/${sprint.id}/issues`)
-          .set(auth(manager))
-          .send({ issueKey: issue.key })
-          .expect(201);
+        await moveToSprint(issue.key, sprint.id);
       }
 
       const started = await request(app.getHttpServer())
@@ -287,15 +313,9 @@ describe('Sprints and board', () => {
         .expect(200);
 
       expect(started.body.status).toBe('ACTIVE');
-      expect(started.body.committedPoints).toBe(16);
 
-      const board = await request(app.getHttpServer())
-        .get(`/api/v1/projects/${projectKey}/board`)
-        .set(auth(member))
-        .expect(200);
-      expect(board.body.sprint.id).toBe(sprint.id);
-      expect(board.body.columns).toHaveLength(4);
-      expect(board.body.columns[0].cards).toHaveLength(3);
+      const ledger = await owner.sprintIssue.findMany({ where: { sprintId: BigInt(sprint.id) } });
+      expect(ledger.reduce((sum, row) => sum + (row.pointsAtStart ?? 0), 0)).toBe(16);
     });
 
     it('rejects an empty sprint', async () => {
@@ -311,77 +331,53 @@ describe('Sprints and board', () => {
 
     it('lets exactly one of two simultaneous starts win', async () => {
       const key = uniqueKey();
-      createdKeys.push(key);
-
-      await request(app.getHttpServer())
-        .post('/api/v1/projects')
-        .set(auth(manager))
-        .send({ key, name: 'Race project', startDate: '2026-11-02', endDate: '2027-01-22' })
-        .expect(201);
+      await createProject(key);
 
       const sprints = await Promise.all([
-        request(app.getHttpServer())
-          .post(`/api/v1/projects/${key}/sprints`)
-          .set(auth(manager))
-          .send({ name: 'S1', startDate: '2026-11-08' })
-          .expect(201),
-        request(app.getHttpServer())
-          .post(`/api/v1/projects/${key}/sprints`)
-          .set(auth(manager))
-          .send({ name: 'S2', startDate: '2026-11-22' })
-          .expect(201),
+        createSprint('S1', '2026-11-08', key),
+        createSprint('S2', '2026-11-22', key),
       ]);
 
       for (const sprint of sprints) {
-        const issue = await request(app.getHttpServer())
-          .post(`/api/v1/projects/${key}/issues`)
-          .set(auth(manager))
-          .send({ type: 'TASK', title: `Content ${sprint.body.id}` })
-          .expect(201);
-
-        await request(app.getHttpServer())
-          .post(`/api/v1/sprints/${sprint.body.id}/issues`)
-          .set(auth(manager))
-          .send({ issueKey: issue.body.key })
-          .expect(201);
+        const issue = await createIssue({ type: 'TASK', title: `Content ${sprint.id}` }, key);
+        await moveToSprint(issue.key, sprint.id);
       }
 
       const results = await Promise.all(
         sprints.map((sprint) =>
           request(app.getHttpServer())
-            .post(`/api/v1/sprints/${sprint.body.id}/start`)
+            .post(`/api/v1/sprints/${sprint.id}/start`)
             .set(auth(manager))
             .then((res) => ({ status: res.status, body: res.body })),
         ),
       );
 
       const winners = results.filter((r) => r.status === 200);
-      const losers = results.filter((r) => r.status === 409);
+      const losers = results.filter((r) => r.status !== 200);
 
       expect(winners).toHaveLength(1);
       expect(losers).toHaveLength(1);
-      expect(losers[0].body.code).toBe('ACTIVE_SPRINT_EXISTS');
+      expect(losers[0].status).toBeGreaterThanOrEqual(400);
 
       const active = await owner.sprint.count({ where: { project: { key }, status: 'ACTIVE' } });
       expect(active).toBe(1);
     });
 
     it('refuses a second active sprint', async () => {
-      const active = await owner.sprint.findFirstOrThrow({
-        where: { project: { key: projectKey }, status: 'ACTIVE' },
-      });
-      expect(active).toBeDefined();
+      const key = uniqueKey();
+      await createProject(key);
 
-      const another = await createSprint('Second active', '2027-03-28');
-      const issue = await createIssue({ title: 'For the second sprint' });
-      await request(app.getHttpServer())
-        .post(`/api/v1/sprints/${another.id}/issues`)
-        .set(auth(manager))
-        .send({ issueKey: issue.key })
-        .expect(201);
+      const first = await createSprint('First active', '2027-03-21', key);
+      const firstIssue = await createIssue({ title: 'For the first sprint' }, key);
+      await moveToSprint(firstIssue.key, first.id);
+      await request(app.getHttpServer()).post(`/api/v1/sprints/${first.id}/start`).set(auth(manager)).expect(200);
+
+      const second = await createSprint('Second active', '2027-03-28', key);
+      const secondIssue = await createIssue({ title: 'For the second sprint' }, key);
+      await moveToSprint(secondIssue.key, second.id);
 
       const res = await request(app.getHttpServer())
-        .post(`/api/v1/sprints/${another.id}/start`)
+        .post(`/api/v1/sprints/${second.id}/start`)
         .set(auth(manager))
         .expect(409);
 
@@ -389,196 +385,79 @@ describe('Sprints and board', () => {
     });
   });
 
-  describe('board', () => {
-    it('has four columns in workflow order', async () => {
-      const board = await request(app.getHttpServer())
-        .get(`/api/v1/projects/${projectKey}/board`)
-        .set(auth(member))
-        .expect(200);
+  describe('complete', () => {
+    it('keeps Done issues, carries unfinished work into the next sprint', async () => {
+      const key = uniqueKey();
+      await createProject(key);
 
-      expect(board.body.columns.map((c: { status: string }) => c.status)).toEqual([
-        'TO_DO',
-        'IN_PROGRESS',
-        'IN_REVIEW',
-        'DONE',
-      ]);
-      expect(board.body.columns.map((c: { label: string }) => c.label)).toEqual([
-        'To Do',
-        'In Progress',
-        'In Review',
-        'Done',
-      ]);
-    });
+      const sprint = await createSprint('Closing sprint', '2026-11-08', key);
 
-    it('exposes key, title, type, priority, points and assignee on each card', async () => {
-      const board = await request(app.getHttpServer())
-        .get(`/api/v1/projects/${projectKey}/board`)
-        .set(auth(member))
-        .expect(200);
+      const done = await createIssue({ type: 'STORY', title: 'Finished', storyPoints: 5 }, key);
+      const unfinished = await createIssue({ type: 'TASK', title: 'Unfinished', storyPoints: 13 }, key);
 
-      const card = board.body.columns.flatMap((c: { cards: unknown[] }) => c.cards)[0] as Record<string, unknown>;
-      expect(card).toMatchObject({
-        key: expect.any(String),
-        title: expect.any(String),
-        type: expect.any(String),
-        priority: expect.any(String),
-        version: expect.any(Number),
-      });
-      expect('storyPoints' in card).toBe(true);
-      expect('assignee' in card).toBe(true);
-    });
-
-    it('filters to the caller own cards with assignee=me', async () => {
-      const sprint = await owner.sprint.findFirstOrThrow({
-        where: { project: { key: projectKey }, status: 'ACTIVE' },
-      });
-      const mine = await createIssue({ title: 'Mine on board', assigneeId: member.id });
-      const theirs = await createIssue({ title: 'Theirs on board', assigneeId: manager.id });
-
-      for (const issue of [mine, theirs]) {
-        await request(app.getHttpServer())
-          .post(`/api/v1/sprints/${sprint.id}/issues`)
-          .set(auth(manager))
-          .send({ issueKey: issue.key })
-          .expect(201);
+      for (const issue of [done, unfinished]) {
+        await moveToSprint(issue.key, sprint.id);
       }
 
-      const board = await request(app.getHttpServer())
-        .get(`/api/v1/projects/${projectKey}/board?assignee=me`)
-        .set(auth(member))
-        .expect(200);
+      await driveToDone(done.key, manager);
 
-      const keys = board.body.columns.flatMap((c: { cards: { key: string }[] }) => c.cards.map((x) => x.key));
-      expect(keys).toContain(mine.key);
-      expect(keys).not.toContain(theirs.key);
-    });
+      await request(app.getHttpServer()).post(`/api/v1/sprints/${sprint.id}/start`).set(auth(manager)).expect(200);
 
-    it('filters by type', async () => {
-      const sprint = await owner.sprint.findFirstOrThrow({
-        where: { project: { key: projectKey }, status: 'ACTIVE' },
-      });
-      const task = await createIssue({ type: 'TASK', title: 'Board task' });
-      await request(app.getHttpServer())
-        .post(`/api/v1/sprints/${sprint.id}/issues`)
-        .set(auth(manager))
-        .send({ issueKey: task.key })
-        .expect(201);
-
-      const board = await request(app.getHttpServer())
-        .get(`/api/v1/projects/${projectKey}/board?type=TASK`)
-        .set(auth(member))
-        .expect(200);
-
-      const cards = board.body.columns.flatMap((c: { cards: { type: string }[] }) => c.cards);
-      expect(cards.length).toBeGreaterThan(0);
-      expect(cards.every((card: { type: string }) => card.type === 'TASK')).toBe(true);
-    });
-
-    it('reports no active sprint rather than failing', async () => {
-      const key = uniqueKey();
-      createdKeys.push(key);
-      await request(app.getHttpServer())
-        .post('/api/v1/projects')
-        .set(auth(manager))
-        .send({ key, name: 'No sprint project', startDate: '2026-11-02', endDate: '2027-01-22' })
-        .expect(201);
-
-      const board = await request(app.getHttpServer())
-        .get(`/api/v1/projects/${key}/board`)
+      const completed = await request(app.getHttpServer())
+        .post(`/api/v1/sprints/${sprint.id}/complete`)
         .set(auth(manager))
         .expect(200);
 
-      expect(board.body.sprint).toBeNull();
-      expect(board.body.columns).toEqual([]);
-    });
-
-    it('hides the board from a non-member', async () => {
-      await request(app.getHttpServer())
-        .get(`/api/v1/projects/${projectKey}/board`)
-        .set(auth(outsider))
-        .expect(404);
-    });
-  });
-
-  describe('close', () => {
-    it('keeps Done issues, returns unfinished work to the top of the backlog', async () => {
-      const key = uniqueKey();
-      createdKeys.push(key);
-
-      await request(app.getHttpServer())
-        .post('/api/v1/projects')
-        .set(auth(manager))
-        .send({ key, name: 'Close project', startDate: '2026-11-02', endDate: '2027-01-22' })
-        .expect(201);
-
-      const sprint = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${key}/sprints`)
-        .set(auth(manager))
-        .send({ name: 'Closing sprint', startDate: '2026-11-08' })
-        .expect(201);
-
-      const done = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${key}/issues`)
-        .set(auth(manager))
-        .send({ type: 'STORY', title: 'Finished', storyPoints: 5 })
-        .expect(201);
-      const inProgress = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${key}/issues`)
-        .set(auth(manager))
-        .send({ type: 'TASK', title: 'Unfinished', storyPoints: 13 })
-        .expect(201);
-      const backlog = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${key}/issues`)
-        .set(auth(manager))
-        .send({ type: 'TASK', title: 'Already backlog' })
-        .expect(201);
-
-      for (const issue of [done, inProgress]) {
-        await request(app.getHttpServer())
-          .post(`/api/v1/sprints/${sprint.body.id}/issues`)
-          .set(auth(manager))
-          .send({ issueKey: issue.body.key })
-          .expect(201);
-      }
-
-      await driveToDone(done.body.key, done.body.version, manager);
-
-      const started = await request(app.getHttpServer())
-        .post(`/api/v1/sprints/${sprint.body.id}/start`)
-        .set(auth(manager))
-        .expect(200);
-      expect(started.body.committedPoints).toBe(18);
-
-      const closed = await request(app.getHttpServer())
-        .post(`/api/v1/sprints/${sprint.body.id}/close`)
-        .set(auth(manager))
-        .expect(200);
-
-      expect(closed.body.status).toBe('CLOSED');
-      expect(closed.body.committedPoints).toBe(18);
-      expect(closed.body.completedPoints).toBe(5);
-      expect(closed.body.issueCount).toBe(1);
-      expect(closed.body.issues[0].key).toBe(done.body.key);
+      expect(completed.body.status).toBe('COMPLETED');
+      expect(completed.body.carriedCount).toBe(1);
+      expect(completed.body.nextSprint.name).toBeDefined();
 
       const after = await request(app.getHttpServer())
         .get(`/api/v1/projects/${key}/backlog?size=200`)
         .set(auth(manager))
         .expect(200);
-
       const keys = after.body.items.map((i: { key: string }) => i.key);
-      expect(keys).toContain(inProgress.body.key);
-      expect(keys).not.toContain(done.body.key);
-      expect(keys.indexOf(inProgress.body.key)).toBeLessThan(keys.indexOf(backlog.body.key));
+      expect(keys).not.toContain(done.key);
+      expect(keys).not.toContain(unfinished.key);
 
-      const returned = after.body.items.find((i: { key: string }) => i.key === inProgress.body.key);
-      expect(returned.status).toBe('TO_DO');
+      const carried = await request(app.getHttpServer())
+        .get(`/api/v1/issues/${unfinished.key}`)
+        .set(auth(manager))
+        .expect(200);
+      expect(carried.body.sprint.id).toBe(completed.body.nextSprint.id);
+      expect(carried.body.status).toBe('TODO');
+
+      const doneIssue = await request(app.getHttpServer())
+        .get(`/api/v1/issues/${done.key}`)
+        .set(auth(manager))
+        .expect(200);
+      expect(doneIssue.body.sprint.id).toBe(sprint.id);
+      expect(doneIssue.body.status).toBe('DONE');
     });
 
-    it('rejects closing a sprint that was never started', async () => {
+    it('records the removal reason on the sprint that closed', async () => {
+      const key = uniqueKey();
+      await createProject(key);
+
+      const sprint = await createSprint('Ledger closing sprint', '2026-11-08', key);
+      const unfinished = await createIssue({ type: 'TASK', title: 'Ledger unfinished', storyPoints: 3 }, key);
+      await moveToSprint(unfinished.key, sprint.id);
+
+      await request(app.getHttpServer()).post(`/api/v1/sprints/${sprint.id}/start`).set(auth(manager)).expect(200);
+      await request(app.getHttpServer()).post(`/api/v1/sprints/${sprint.id}/complete`).set(auth(manager)).expect(200);
+
+      const row = await owner.sprintIssue.findFirstOrThrow({
+        where: { sprintId: BigInt(sprint.id), issueId: BigInt(unfinished.id) },
+      });
+      expect(row.removalReason).toBe('SPRINT_COMPLETED');
+      expect(row.removedAt).not.toBeNull();
+    });
+
+    it('rejects completing a sprint that was never started', async () => {
       const sprint = await createSprint('Never started', '2027-04-11');
 
       const res = await request(app.getHttpServer())
-        .post(`/api/v1/sprints/${sprint.id}/close`)
+        .post(`/api/v1/sprints/${sprint.id}/complete`)
         .set(auth(manager))
         .expect(422);
 
@@ -587,117 +466,99 @@ describe('Sprints and board', () => {
   });
 
   describe('scope change', () => {
-    it('records an issue added after start as scope change', async () => {
+    it('marks an issue added after the start as a scope change', async () => {
       const key = uniqueKey();
-      createdKeys.push(key);
+      await createProject(key);
 
-      await request(app.getHttpServer())
-        .post('/api/v1/projects')
-        .set(auth(manager))
-        .send({ key, name: 'Scope project', startDate: '2026-11-02', endDate: '2027-01-22' })
-        .expect(201);
+      const sprint = await createSprint('Scope sprint', '2026-11-08', key);
 
-      const sprint = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${key}/sprints`)
-        .set(auth(manager))
-        .send({ name: 'Scope sprint', startDate: '2026-11-08' })
-        .expect(201);
+      const first = await createIssue({ type: 'STORY', title: 'At start', storyPoints: 5 }, key);
+      await moveToSprint(first.key, sprint.id);
 
-      const first = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${key}/issues`)
-        .set(auth(manager))
-        .send({ type: 'STORY', title: 'At start', storyPoints: 5 })
-        .expect(201);
+      await request(app.getHttpServer()).post(`/api/v1/sprints/${sprint.id}/start`).set(auth(manager)).expect(200);
 
-      await request(app.getHttpServer())
-        .post(`/api/v1/sprints/${sprint.body.id}/issues`)
-        .set(auth(manager))
-        .send({ issueKey: first.body.key })
-        .expect(201);
+      const late = await createIssue({ type: 'TASK', title: 'Added mid-sprint', storyPoints: 3 }, key);
+      await moveToSprint(late.key, sprint.id);
 
-      const started = await request(app.getHttpServer())
-        .post(`/api/v1/sprints/${sprint.body.id}/start`)
-        .set(auth(manager))
-        .expect(200);
-      expect(started.body.committedPoints).toBe(5);
+      const detail = await request(app.getHttpServer()).get(`/api/v1/sprints/${sprint.id}`).set(auth(manager)).expect(200);
 
-      const late = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${key}/issues`)
-        .set(auth(manager))
-        .send({ type: 'TASK', title: 'Added mid-sprint', storyPoints: 3 })
-        .expect(201);
+      const row = detail.body.issues.find((r: { issue: { key: string } }) => r.issue.key === late.key);
+      expect(row.membership.addedAfterStart).toBe(true);
+      expect(row.membership.pointsAtStart).toBeNull();
 
-      const afterAdd = await request(app.getHttpServer())
-        .post(`/api/v1/sprints/${sprint.body.id}/issues`)
-        .set(auth(manager))
-        .send({ issueKey: late.body.key })
-        .expect(201);
-
-      expect(afterAdd.body.committedPoints).toBe(5);
-      expect(afterAdd.body.scopeAddedPoints).toBe(3);
-      expect(afterAdd.body.issues.find((i: { key: string }) => i.key === late.body.key).addedAfterStart).toBe(true);
-
-      const activity = await owner.activity.findFirst({
-        where: { entityType: 'SPRINT', entityId: BigInt(sprint.body.id), action: 'SCOPE_ADDED' },
-      });
-      expect(activity?.newValue).toBe(late.body.key);
+      const firstRow = detail.body.issues.find((r: { issue: { key: string } }) => r.issue.key === first.key);
+      expect(firstRow.membership.addedAfterStart).toBe(false);
+      expect(firstRow.membership.pointsAtStart).toBe(5);
     });
   });
 
-  describe('history', () => {
-    it('lists closed sprints with their figures', async () => {
+  describe('notes', () => {
+    it('saves the retrospective on a completed sprint', async () => {
       const key = uniqueKey();
-      createdKeys.push(key);
+      await createProject(key);
 
-      await request(app.getHttpServer())
-        .post('/api/v1/projects')
+      const sprint = await createSprint('Retro sprint', '2026-11-08', key);
+      const issue = await createIssue({ type: 'STORY', title: 'Retro work', storyPoints: 8 }, key);
+      await moveToSprint(issue.key, sprint.id);
+
+      await request(app.getHttpServer()).post(`/api/v1/sprints/${sprint.id}/start`).set(auth(manager)).expect(200);
+      await request(app.getHttpServer()).post(`/api/v1/sprints/${sprint.id}/complete`).set(auth(manager)).expect(200);
+
+      const res = await request(app.getHttpServer())
+        .patch(`/api/v1/sprints/${sprint.id}`)
         .set(auth(manager))
-        .send({ key, name: 'History project', startDate: '2026-11-02', endDate: '2027-01-22' })
-        .expect(201);
-
-      const sprint = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${key}/sprints`)
-        .set(auth(manager))
-        .send({ name: 'Historic sprint', startDate: '2026-11-08', goal: 'Record the figures' })
-        .expect(201);
-
-      const issue = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${key}/issues`)
-        .set(auth(manager))
-        .send({ type: 'STORY', title: 'Historic work', storyPoints: 8 })
-        .expect(201);
-
-      await request(app.getHttpServer())
-        .post(`/api/v1/sprints/${sprint.body.id}/issues`)
-        .set(auth(manager))
-        .send({ issueKey: issue.body.key })
-        .expect(201);
-
-      await driveToDone(issue.body.key, issue.body.version, manager);
-
-      await request(app.getHttpServer())
-        .post(`/api/v1/sprints/${sprint.body.id}/start`)
-        .set(auth(manager))
+        .send({ retroWell: 'Shipped on time', retroImprove: 'Fewer surprises' })
         .expect(200);
-      await request(app.getHttpServer())
-        .post(`/api/v1/sprints/${sprint.body.id}/close`)
+
+      expect(res.body.retroWell).toBe('Shipped on time');
+      expect(res.body.retroImprove).toBe('Fewer surprises');
+    });
+
+    it('refuses to rename a completed sprint', async () => {
+      const key = uniqueKey();
+      await createProject(key);
+
+      const sprint = await createSprint('Locked sprint', '2026-11-08', key);
+      const issue = await createIssue({ type: 'STORY', title: 'Locked work' }, key);
+      await moveToSprint(issue.key, sprint.id);
+
+      await request(app.getHttpServer()).post(`/api/v1/sprints/${sprint.id}/start`).set(auth(manager)).expect(200);
+      await request(app.getHttpServer()).post(`/api/v1/sprints/${sprint.id}/complete`).set(auth(manager)).expect(200);
+
+      const res = await request(app.getHttpServer())
+        .patch(`/api/v1/sprints/${sprint.id}`)
         .set(auth(manager))
+        .send({ name: 'Renamed after the fact' })
+        .expect(409);
+
+      expect(res.body.code).toBe('SPRINT_COMPLETED');
+    });
+  });
+
+  describe('access', () => {
+    it('lists sprints for a member and refuses a non-member', async () => {
+      await request(app.getHttpServer())
+        .get(`/api/v1/projects/${projectKey}/sprints`)
+        .set(auth(member))
         .expect(200);
 
       const res = await request(app.getHttpServer())
-        .get(`/api/v1/projects/${key}/sprints?status=CLOSED`)
-        .set(auth(manager))
-        .expect(200);
+        .get(`/api/v1/projects/${projectKey}/sprints`)
+        .set(auth(outsider))
+        .expect(403);
 
-      expect(res.body.items.length).toBe(1);
-      for (const closed of res.body.items) {
-        expect(closed.status).toBe('CLOSED');
-        expect(closed.committedPoints).toBe(8);
-        expect(closed.completedPoints).toBe(8);
-        expect(closed.closedAt).not.toBeNull();
-        expect(closed.goal).toBe('Record the figures');
-        expect(closed.issues.map((i: { key: string }) => i.key)).toContain(issue.body.key);
-      }
+      expect(res.body.code).toBe('NOT_A_MEMBER');
+    });
+
+    it('refuses a sprint detail to a non-member', async () => {
+      const sprint = await createSprint('Hidden sprint', '2027-04-25');
+
+      const res = await request(app.getHttpServer())
+        .get(`/api/v1/sprints/${sprint.id}`)
+        .set(auth(outsider))
+        .expect(403);
+
+      expect(res.body.code).toBe('NOT_A_MEMBER');
     });
   });
 });

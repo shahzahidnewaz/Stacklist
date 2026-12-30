@@ -1,218 +1,162 @@
-import { ArrowRight } from 'lucide-react';
 import { Link as RouterLink, useParams } from 'react-router-dom';
-import { useDashboard, useProject } from '../api/hooks';
-import { STATUS_LABELS, TYPE_LABELS, type IssueStatus } from '../api/types';
-import { ProjectTabs } from '../components/ProjectTabs';
-import { Alert, AlertDescription } from '../components/ui/alert';
-import { Button } from '../components/ui/button';
+import { useProjectSummary } from '../api/hooks';
+import { STATUS_LABELS, type IssueStatus } from '../api/types';
+import { PriorityIcon } from '../components/IssueBadges';
+import { ProjectHeader } from '../components/ProjectHeader';
+import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
 import { Progress } from '../components/ui/progress';
 import { Skeleton } from '../components/ui/skeleton';
 
-const STATUS_ORDER: IssueStatus[] = ['TO_DO', 'IN_PROGRESS', 'IN_REVIEW', 'DONE'];
+const STATUS_TONE: Record<string, string> = {
+  TODO: 'bg-slate-300 dark:bg-slate-600',
+  IN_PROGRESS: 'bg-sky-500',
+  IN_REVIEW: 'bg-violet-500',
+  DONE: 'bg-emerald-500',
+};
 
 export function ProjectSummaryPage() {
   const { key } = useParams<{ key: string }>();
-  const project = useProject(key);
-  const dashboard = useDashboard({ project: key });
-
-  if (project.isLoading) {
-    return (
-      <main className="mx-auto w-full max-w-6xl p-6">
-        <Skeleton className="mb-4 h-9 w-72" />
-        <Skeleton className="h-64 w-full" />
-      </main>
-    );
-  }
-
-  if (project.error || !project.data) {
-    return (
-      <main className="mx-auto w-full max-w-6xl p-6">
-        <Alert variant="destructive" className="mb-4">
-          <AlertDescription>No project with the key {key}.</AlertDescription>
-        </Alert>
-        <Button asChild variant="outline">
-          <RouterLink to="/projects">Back to projects</RouterLink>
-        </Button>
-      </main>
-    );
-  }
-
-  const data = dashboard.data;
-  const total = data?.totals.issues ?? 0;
-
-  const tiles = [
-    { label: 'Issues', value: total, to: `/projects/${key}` },
-    { label: 'Open', value: data?.totals.openIssues ?? 0, to: `/projects/${key}` },
-    { label: 'Completed points', value: data?.completedPoints ?? 0, to: `/projects/${key}/board` },
-    { label: 'Remaining points', value: data?.remainingPoints ?? 0, to: `/projects/${key}/board` },
-  ];
+  const summary = useProjectSummary(key);
 
   return (
-    <main className="mx-auto w-full max-w-6xl p-6">
-      <div className="mb-2">
-        <h1 className="text-2xl font-semibold">
-          <span className="mr-2 text-sm text-muted-foreground">{project.data.key}</span>
-          {project.data.name}
-        </h1>
-        {project.data.description && (
-          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{project.data.description}</p>
-        )}
-      </div>
+    <ProjectHeader projectKey={key} title="Summary">
+      {summary.isLoading && <Skeleton className="h-32 w-full" />}
 
-      <ProjectTabs projectKey={key ?? ''} />
-
-      {dashboard.isLoading && <Skeleton className="mt-4 h-32 w-full" />}
-
-      {dashboard.error && (
-        <Alert className="mt-4">
-          <AlertDescription>
-            The summary is available to project managers and administrators.
-          </AlertDescription>
-        </Alert>
+      {summary.error && (
+        <p className="text-sm text-destructive">Could not load the summary.</p>
       )}
 
-      {data && (
+      {summary.data && (
         <>
-          <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-            {tiles.map((tile) => (
-              <RouterLink
-                key={tile.label}
-                to={tile.to}
-                className="group rounded-xl bg-card p-5 ring-1 ring-foreground/10 transition-shadow hover:shadow-md"
-              >
-                <p className="flex items-center gap-1 text-sm font-medium text-muted-foreground">
-                  {tile.label}
-                  <ArrowRight className="size-3.5 opacity-0 transition-opacity group-hover:opacity-100" aria-hidden />
-                </p>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {summary.data.stats.map((tile) => (
+              <div key={tile.label} className="rounded-xl bg-card p-5 ring-1 ring-foreground/10">
+                <p className="text-sm font-medium text-muted-foreground">{tile.label}</p>
                 <p className="mt-1 text-2xl font-bold tabular-nums">{tile.value}</p>
-              </RouterLink>
+                <p className="mt-1 text-xs text-muted-foreground">{tile.hint}</p>
+              </div>
             ))}
           </div>
 
           <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <section className="rounded-xl bg-card p-5 ring-1 ring-foreground/10">
-              <h2 className="mb-3 text-base font-semibold">Issues by status</h2>
-              {total === 0 ? (
-                <p className="text-sm text-muted-foreground">No issues yet.</p>
-              ) : (
-                <>
-                  <div
-                    className="mb-3 flex h-3 overflow-hidden rounded-full"
-                    role="img"
-                    aria-label="Issue status split"
-                  >
-                    {STATUS_ORDER.map((status) => {
-                      const count = data.issuesByStatus[status] ?? 0;
-                      if (count === 0) return null;
-                      const tone =
-                        status === 'DONE'
-                          ? 'bg-emerald-500'
-                          : status === 'IN_REVIEW'
-                            ? 'bg-violet-500'
-                            : status === 'IN_PROGRESS'
-                              ? 'bg-sky-500'
-                              : 'bg-slate-300 dark:bg-slate-600';
-                      return (
-                        <div
-                          key={status}
-                          className={tone}
-                          style={{ width: `${(count / total) * 100}%` }}
-                        />
-                      );
-                    })}
-                  </div>
-                  <dl className="flex flex-col gap-1.5">
-                    {STATUS_ORDER.map((status) => (
-                      <div key={status} className="flex items-center justify-between text-sm">
-                        <dt className="text-muted-foreground">{STATUS_LABELS[status]}</dt>
-                        <dd className="tabular-nums">{data.issuesByStatus[status] ?? 0}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                </>
-              )}
-            </section>
-
-            <section className="rounded-xl bg-card p-5 ring-1 ring-foreground/10">
-              <h2 className="mb-3 text-base font-semibold">Issues by type</h2>
-              {Object.keys(data.issuesByType).length === 0 ? (
-                <p className="text-sm text-muted-foreground">No issues yet.</p>
-              ) : (
-                <dl className="flex flex-col gap-1.5">
-                  {Object.entries(data.issuesByType).map(([type, count]) => (
-                    <div key={type} className="flex items-center justify-between text-sm">
-                      <dt className="text-muted-foreground">
-                        {TYPE_LABELS[type as keyof typeof TYPE_LABELS] ?? type}
-                      </dt>
-                      <dd className="tabular-nums">{count}</dd>
+            <Card>
+              <CardHeader>
+                <CardTitle>Issues by status</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {summary.data.byStatus.every((row) => row.count === 0) ? (
+                  <p className="text-sm text-muted-foreground">No issues yet.</p>
+                ) : (
+                  <>
+                    <div
+                      className="mb-3 flex h-3 overflow-hidden rounded-full"
+                      role="img"
+                      aria-label="Issue status split"
+                    >
+                      {summary.data.byStatus.map((row) =>
+                        row.count === 0 ? null : (
+                          <div
+                            key={row.label}
+                            className={STATUS_TONE[row.label] ?? 'bg-slate-400'}
+                            style={{ width: `${row.count * 100}%` }}
+                          />
+                        ),
+                      )}
                     </div>
-                  ))}
-                </dl>
-              )}
-            </section>
+                    <dl className="flex flex-col gap-1.5">
+                      {summary.data.byStatus.map((row) => (
+                        <div key={row.label} className="flex items-center justify-between text-sm">
+                          <dt className="text-muted-foreground">
+                            {STATUS_LABELS[row.label as IssueStatus] ?? row.label}
+                          </dt>
+                          <dd className="tabular-nums">{row.count}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Active sprint</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {summary.data.activeSprint ? (
+                  <div>
+                    <div className="mb-1.5 flex justify-between text-sm">
+                      <span>{summary.data.activeSprint.name}</span>
+                      <span className="text-muted-foreground">
+                        {summary.data.activeSprint.donePoints}/{summary.data.activeSprint.totalPoints} done ·{' '}
+                        {summary.data.activeSprint.percent}%
+                      </span>
+                    </div>
+                    <Progress
+                      value={summary.data.activeSprint.percent}
+                      aria-label={`${summary.data.activeSprint.name} progress`}
+                    />
+                    {summary.data.activeSprint.goal && (
+                      <p className="mt-3 text-sm text-muted-foreground">
+                        Goal: {summary.data.activeSprint.goal}
+                      </p>
+                    )}
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {summary.data.activeSprint.startDate} → {summary.data.activeSprint.endDate}
+                    </p>
+                  </div>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    No active sprint.{' '}
+                    <RouterLink to={`/projects/${key}/sprints`} className="text-primary hover:underline">
+                      Plan one
+                    </RouterLink>
+                    .
+                  </p>
+                )}
+              </CardContent>
+            </Card>
           </div>
 
-          <section className="mt-4 rounded-xl bg-card p-5 ring-1 ring-foreground/10">
-            <h2 className="mb-3 text-base font-semibold">Active sprint progress</h2>
-            {data.activeSprintProgress.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                No active sprint.{' '}
-                <RouterLink to={`/projects/${key}/sprints`} className="text-primary hover:underline">
-                  Plan one
-                </RouterLink>
-                .
-              </p>
-            ) : (
-              <div className="flex flex-col gap-4">
-                {data.activeSprintProgress.map((sprint) => {
-                  const percent =
-                    sprint.totalPoints > 0
-                      ? Math.round((sprint.completedPoints / sprint.totalPoints) * 100)
-                      : 0;
-                  return (
-                    <div key={sprint.sprintId}>
-                      <div className="mb-1.5 flex justify-between text-sm">
-                        <span>{sprint.name}</span>
-                        <span className="text-muted-foreground">
-                          {sprint.completedPoints}/{sprint.totalPoints} points · {percent}%
+          <Card className="mt-4">
+            <CardHeader>
+              <CardTitle>
+                Waiting for review{' '}
+                <span className="ml-1 font-normal text-muted-foreground">
+                  {summary.data.waitingForReview.length}
+                </span>
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              {summary.data.waitingForReview.length === 0 ? (
+                <p className="text-sm text-muted-foreground">Nothing is waiting for review.</p>
+              ) : (
+                <ul className="flex list-none flex-col gap-2 p-0">
+                  {summary.data.waitingForReview.map((issue) => (
+                    <li key={issue.key}>
+                      <RouterLink
+                        to={`/issues/${issue.key}`}
+                        className="flex items-center gap-3 rounded-lg px-3 py-2 no-underline transition-colors hover:bg-muted"
+                      >
+                        <span className="w-24 shrink-0 text-xs font-bold tracking-wide text-muted-foreground uppercase">
+                          {issue.key}
                         </span>
-                      </div>
-                      <Progress value={percent} aria-label={`${sprint.name} progress`} />
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-
-          <section className="mt-4 rounded-xl bg-card p-5 ring-1 ring-foreground/10">
-            <h2 className="mb-3 text-base font-semibold">Team workload</h2>
-            {data.workload.members.length === 0 ? (
-              <p className="text-sm text-muted-foreground">Nobody has open work.</p>
-            ) : (
-              <div className="flex flex-col gap-3">
-                {data.workload.members.map((row) => {
-                  const top = Math.max(...data.workload.members.map((m) => m.openPoints), 1);
-                  return (
-                    <div key={row.user.id}>
-                      <div className="mb-1 flex justify-between text-sm">
-                        <span>{row.user.fullName}</span>
-                        <span className="text-muted-foreground">
-                          {row.openIssues} open · {row.openPoints} points
+                        <span className="min-w-0 flex-1 truncate text-sm text-foreground">
+                          {issue.title}
                         </span>
-                      </div>
-                      <Progress
-                        value={Math.round((row.openPoints / top) * 100)}
-                        aria-label={`${row.user.fullName} workload`}
-                      />
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
+                        <PriorityIcon priority={issue.priority} />
+                        <span className="hidden w-32 shrink-0 truncate text-xs text-muted-foreground sm:inline">
+                          {issue.assigneeName ?? 'Unassigned'}
+                        </span>
+                      </RouterLink>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
         </>
       )}
-    </main>
+    </ProjectHeader>
   );
 }

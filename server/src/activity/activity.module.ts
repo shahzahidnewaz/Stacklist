@@ -1,10 +1,10 @@
 import { Module } from '@nestjs/common';
-import { ProjectsModule } from '../projects/projects.module';
+import { AccessModule } from '../access/access.module';
 import { ActivityController } from './activity.controller';
 import { ActivityService } from './activity.service';
 
 @Module({
-  imports: [ProjectsModule],
+  imports: [AccessModule],
   controllers: [ActivityController],
   providers: [ActivityService],
   exports: [ActivityService],

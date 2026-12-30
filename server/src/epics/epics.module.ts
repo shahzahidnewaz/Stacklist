@@ -1,11 +1,11 @@
 import { Module } from '@nestjs/common';
-import { ProjectsModule } from '../projects/projects.module';
+import { AccessModule } from '../access/access.module';
 import { EpicAssignController } from './epic-assign.controller';
 import { EpicsController } from './epics.controller';
 import { EpicsService } from './epics.service';
 
 @Module({
-  imports: [ProjectsModule],
+  imports: [AccessModule],
   controllers: [EpicsController, EpicAssignController],
   providers: [EpicsService],
   exports: [EpicsService],

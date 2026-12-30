@@ -15,10 +15,13 @@ describe('Projects', () => {
   const PASSWORD = 'Testpass2026';
   const createdEmails: string[] = [];
   const createdKeys: string[] = [];
+  const createdOrgIds: string[] = [];
   let manager: { id: string; email: string; token: string };
   let member: { id: string; email: string; token: string };
   let outsider: { id: string; email: string; token: string };
   let admin: { id: string; email: string; token: string };
+  let orgId: string;
+  let memberOrgId: string;
 
   const uniqueKey = () => {
     const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -27,7 +30,7 @@ describe('Projects', () => {
     return key.slice(0, 10);
   };
 
-  async function createUser(role: 'ADMIN' | 'PROJECT_MANAGER' | 'TEAM_MEMBER') {
+  async function createUser(role: 'ADMIN' | 'PM' | 'MEMBER') {
     const email = `prj-test-${Date.now()}-${Math.floor(Math.random() * 1e6)}@stacklist.local`;
     createdEmails.push(email);
 
@@ -51,13 +54,26 @@ describe('Projects', () => {
     return { id: user.id.toString(), email, token: login.body.accessToken as string };
   }
 
+  async function createOrg(user: { token: string }) {
+    const res = await request(app.getHttpServer())
+      .post('/api/v1/organizations')
+      .set(auth(user))
+      .send({ name: `Org ${Date.now()}-${Math.floor(Math.random() * 1e6)}` })
+      .expect(201);
+    createdOrgIds.push(res.body.id as string);
+    return res.body.id as string;
+  }
+
   beforeAll(async () => {
     app = await createTestApp();
 
-    manager = await createUser('PROJECT_MANAGER');
-    member = await createUser('TEAM_MEMBER');
-    outsider = await createUser('TEAM_MEMBER');
+    manager = await createUser('PM');
+    member = await createUser('MEMBER');
+    outsider = await createUser('MEMBER');
     admin = await createUser('ADMIN');
+
+    orgId = await createOrg(manager);
+    memberOrgId = await createOrg(member);
   });
 
   beforeEach(() => {
@@ -72,14 +88,20 @@ describe('Projects', () => {
       await owner.activity.deleteMany({ where: { projectId: project.id } });
       await owner.comment.deleteMany({ where: { issue: { projectId: project.id } } });
       await owner.issueLink.deleteMany({
-        where: { OR: [{ bug: { projectId: project.id } }, { story: { projectId: project.id } }] },
+        where: { OR: [{ from: { projectId: project.id } }, { to: { projectId: project.id } }] },
       });
       await owner.sprintIssue.deleteMany({ where: { issue: { projectId: project.id } } });
       await owner.bugDetails.deleteMany({ where: { issue: { projectId: project.id } } });
       await owner.issue.deleteMany({ where: { projectId: project.id } });
       await owner.sprint.deleteMany({ where: { projectId: project.id } });
+      await owner.invitation.deleteMany({ where: { projectId: project.id } });
       await owner.projectMember.deleteMany({ where: { projectId: project.id } });
       await owner.project.delete({ where: { id: project.id } });
+    }
+
+    for (const id of createdOrgIds) {
+      await owner.organizationMember.deleteMany({ where: { organizationId: BigInt(id) } });
+      await owner.organization.deleteMany({ where: { id: BigInt(id) } });
     }
 
     await owner.refreshToken.deleteMany({ where: { user: { email: { in: createdEmails } } } });
@@ -91,7 +113,7 @@ describe('Projects', () => {
 
   const auth = (user: { token: string }) => ({ Authorization: `Bearer ${user.token}` });
 
-  async function createProject(key: string, user = manager) {
+  async function createProject(key: string, user = manager, organizationId = orgId) {
     createdKeys.push(key);
     const res = await request(app.getHttpServer())
       .post('/api/v1/projects')
@@ -103,20 +125,31 @@ describe('Projects', () => {
         objectives: 'Launch',
         startDate: '2026-11-02',
         endDate: '2027-01-22',
+        organizationId,
       })
       .expect(201);
     return res.body;
   }
 
+  async function addMember(key: string, userId: string, as = manager) {
+    return request(app.getHttpServer())
+      .post(`/api/v1/projects/${key}/members`)
+      .set(auth(as))
+      .send({ userId, role: 'MEMBER' })
+      .expect(201);
+  }
+
   describe('create', () => {
-    it('makes the creator both manager and member, with the first issue key at 1', async () => {
+    it('makes the creator both manager and member, with the first issue key at 101', async () => {
       const key = uniqueKey();
       const project = await createProject(key);
 
       expect(project.key).toBe(key);
-      expect(project.nextIssueNumber).toBe(1);
+      expect(project.nextIssueNumber).toBe(101);
       expect(project.manager.id).toBe(manager.id);
       expect(project.members.map((m: { id: string }) => m.id)).toContain(manager.id);
+      expect(project.myRole).toBe('PM');
+      expect(project.organization.id).toBe(orgId);
     });
 
     it('stores the key uppercase, so a lowercase duplicate is detected', async () => {
@@ -126,7 +159,13 @@ describe('Projects', () => {
       const duplicate = await request(app.getHttpServer())
         .post('/api/v1/projects')
         .set(auth(manager))
-        .send({ key: key.toLowerCase(), name: 'Copy', startDate: '2026-11-02', endDate: '2027-01-22' })
+        .send({
+          key: key.toLowerCase(),
+          name: 'Copy',
+          startDate: '2026-11-02',
+          endDate: '2027-01-22',
+          organizationId: orgId,
+        })
         .expect(409);
 
       expect(duplicate.body.code).toBe('PROJECT_KEY_TAKEN');
@@ -138,7 +177,13 @@ describe('Projects', () => {
         const res = await request(app.getHttpServer())
           .post('/api/v1/projects')
           .set(auth(manager))
-          .send({ key, name: 'Bad key', startDate: '2026-11-02', endDate: '2027-01-22' })
+          .send({
+            key,
+            name: 'Bad key',
+            startDate: '2026-11-02',
+            endDate: '2027-01-22',
+            organizationId: orgId,
+          })
           .expect(422);
 
         expect(res.body.code).toBe('VALIDATION_FAILED');
@@ -150,17 +195,55 @@ describe('Projects', () => {
       const res = await request(app.getHttpServer())
         .post('/api/v1/projects')
         .set(auth(manager))
-        .send({ key: uniqueKey(), name: 'Backwards', startDate: '2027-01-22', endDate: '2026-11-02' })
+        .send({
+          key: uniqueKey(),
+          name: 'Backwards',
+          startDate: '2027-01-22',
+          endDate: '2026-11-02',
+          organizationId: orgId,
+        })
         .expect(422);
 
       expect(res.body.field).toBe('endDate');
     });
 
-    it('refuses to let a team member create a project', async () => {
+    it('requires an organization', async () => {
       const res = await request(app.getHttpServer())
         .post('/api/v1/projects')
-        .set(auth(member))
-        .send({ key: uniqueKey(), name: 'Not allowed', startDate: '2026-11-02', endDate: '2027-01-22' })
+        .set(auth(manager))
+        .send({ key: uniqueKey(), name: 'No org', startDate: '2026-11-02', endDate: '2027-01-22' })
+        .expect(422);
+
+      expect(res.body.field).toBe('organizationId');
+    });
+
+    it('refuses an organization the caller does not own', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/api/v1/projects')
+        .set(auth(manager))
+        .send({
+          key: uniqueKey(),
+          name: 'Not my org',
+          startDate: '2026-11-02',
+          endDate: '2027-01-22',
+          organizationId: memberOrgId,
+        })
+        .expect(403);
+
+      expect(res.body.code).toBe('FORBIDDEN_ROLE');
+    });
+
+    it('refuses an organization that does not exist, without revealing which ids are real', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/api/v1/projects')
+        .set(auth(manager))
+        .send({
+          key: uniqueKey(),
+          name: 'Ghost org',
+          startDate: '2026-11-02',
+          endDate: '2027-01-22',
+          organizationId: '999999999',
+        })
         .expect(403);
 
       expect(res.body.code).toBe('FORBIDDEN_ROLE');
@@ -179,16 +262,16 @@ describe('Projects', () => {
       expect(theirs.body.items.map((p: { key: string }) => p.key)).not.toContain(key);
     });
 
-    it('hides an existing project from a non-member behind 404, not 403', async () => {
+    it('refuses an existing project to a non-member with 403', async () => {
       const key = uniqueKey();
       await createProject(key);
 
       const res = await request(app.getHttpServer())
         .get(`/api/v1/projects/${key}`)
         .set(auth(outsider))
-        .expect(404);
+        .expect(403);
 
-      expect(res.body.code).toBe('NOT_FOUND');
+      expect(res.body.code).toBe('NOT_A_MEMBER');
       expect(JSON.stringify(res.body)).not.toContain('E-Commerce Platform');
     });
 
@@ -200,7 +283,12 @@ describe('Projects', () => {
       const key = uniqueKey();
       await createProject(key);
 
-      await request(app.getHttpServer()).get(`/api/v1/projects/${key}`).set(auth(admin)).expect(404);
+      const res = await request(app.getHttpServer())
+        .get(`/api/v1/projects/${key}`)
+        .set(auth(admin))
+        .expect(403);
+
+      expect(res.body.code).toBe('NOT_A_MEMBER');
     });
   });
 
@@ -214,6 +302,7 @@ describe('Projects', () => {
         .set(auth(manager))
         .send({ name: 'Renamed Platform' })
         .expect(200);
+
       expect(renamed.body.name).toBe('Renamed Platform');
 
       const archived = await request(app.getHttpServer())
@@ -221,6 +310,7 @@ describe('Projects', () => {
         .set(auth(manager))
         .send({ isArchived: true })
         .expect(200);
+
       expect(archived.body.isArchived).toBe(true);
     });
 
@@ -235,101 +325,104 @@ describe('Projects', () => {
         .expect(422);
 
       expect(res.body.code).toBe('FIELD_IMMUTABLE');
-      expect(res.body.field).toBe('key');
     });
 
-    it('accepts a PATCH that resends the same key unchanged', async () => {
+    it('refuses a plain member', async () => {
       const key = uniqueKey();
       await createProject(key);
-
-      await request(app.getHttpServer())
-        .patch(`/api/v1/projects/${key}`)
-        .set(auth(manager))
-        .send({ key, name: 'Same key' })
-        .expect(200);
-    });
-
-    it('refuses to let a team member edit a project', async () => {
-      const key = uniqueKey();
-      await createProject(key);
-      await request(app.getHttpServer())
-        .post(`/api/v1/projects/${key}/members`)
-        .set(auth(manager))
-        .send({ userId: member.id })
-        .expect(201);
+      await addMember(key, member.id);
 
       const res = await request(app.getHttpServer())
         .patch(`/api/v1/projects/${key}`)
         .set(auth(member))
-        .send({ name: 'Not allowed' })
+        .send({ name: 'Hijacked' })
         .expect(403);
 
       expect(res.body.code).toBe('FORBIDDEN_ROLE');
     });
-  });
 
-  describe('membership', () => {
-    it('adds a member, who then sees the project', async () => {
-      const key = uniqueKey();
-      await createProject(key);
-
-      const added = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${key}/members`)
-        .set(auth(manager))
-        .send({ userId: member.id })
-        .expect(201);
-      expect(added.body.email).toBe(member.email);
-
-      const list = await request(app.getHttpServer()).get('/api/v1/projects').set(auth(member)).expect(200);
-      expect(list.body.items.map((p: { key: string }) => p.key)).toContain(key);
-    });
-
-    it('is idempotent when the same member is added twice', async () => {
+    it('refuses a non-member with 403', async () => {
       const key = uniqueKey();
       await createProject(key);
 
       await request(app.getHttpServer())
-        .post(`/api/v1/projects/${key}/members`)
+        .patch(`/api/v1/projects/${key}`)
+        .set(auth(outsider))
+        .send({ name: 'Hijacked' })
+        .expect(403);
+    });
+  });
+
+  describe('membership', () => {
+    it('adds a member and shows them in the list', async () => {
+      const key = uniqueKey();
+      await createProject(key);
+
+      const added = await addMember(key, member.id);
+      expect(added.body.id).toBe(member.id);
+      expect(added.body.projectRole).toBe('MEMBER');
+
+      const list = await request(app.getHttpServer())
+        .get(`/api/v1/projects/${key}/members`)
         .set(auth(manager))
-        .send({ userId: member.id })
-        .expect(201);
+        .expect(200);
+
+      expect(list.body.map((m: { id: string }) => m.id)).toContain(member.id);
+    });
+
+    it('refuses to add the same member twice', async () => {
+      const key = uniqueKey();
+      await createProject(key);
+      await addMember(key, member.id);
 
       const again = await request(app.getHttpServer())
         .post(`/api/v1/projects/${key}/members`)
         .set(auth(manager))
-        .send({ userId: member.id })
-        .expect(201);
+        .send({ userId: member.id, role: 'MEMBER' })
+        .expect(422);
 
-      expect(again.body.id).toBe(member.id);
+      expect(again.body.field).toBe('userId');
     });
 
-    it('rejects an unknown user id', async () => {
+    it('refuses a plain member adding someone', async () => {
       const key = uniqueKey();
       await createProject(key);
+      await addMember(key, member.id);
 
       await request(app.getHttpServer())
         .post(`/api/v1/projects/${key}/members`)
+        .set(auth(member))
+        .send({ userId: outsider.id, role: 'MEMBER' })
+        .expect(403);
+    });
+
+    it('changes a member to project manager', async () => {
+      const key = uniqueKey();
+      await createProject(key);
+      await addMember(key, member.id);
+
+      const promoted = await request(app.getHttpServer())
+        .patch(`/api/v1/projects/${key}/members/${member.id}`)
         .set(auth(manager))
-        .send({ userId: '99999999' })
-        .expect(404);
+        .send({ role: 'PM' })
+        .expect(200);
+
+      expect(promoted.body.projectRole).toBe('PM');
     });
 
     it('removes a member and revokes their access', async () => {
       const key = uniqueKey();
       await createProject(key);
-
-      await request(app.getHttpServer())
-        .post(`/api/v1/projects/${key}/members`)
-        .set(auth(manager))
-        .send({ userId: member.id })
-        .expect(201);
+      await addMember(key, member.id);
 
       await request(app.getHttpServer())
         .delete(`/api/v1/projects/${key}/members/${member.id}`)
         .set(auth(manager))
         .expect(204);
 
-      await request(app.getHttpServer()).get(`/api/v1/projects/${key}`).set(auth(member)).expect(404);
+      const res = await request(app.getHttpServer()).get(`/api/v1/projects/${key}`).set(auth(member));
+      expect(res.status).toBe(403);
+      expect(res.body.code).toBe('NOT_A_MEMBER');
     });
 
     it('refuses to remove the project manager', async () => {
@@ -344,76 +437,74 @@ describe('Projects', () => {
       expect(res.body.field).toBe('userId');
     });
 
-    it('unassigns the removed member issues but keeps their history', async () => {
+    it('unassigns the removed member issues', async () => {
       const key = uniqueKey();
-      const project = await createProject(key);
+      await createProject(key);
+      await addMember(key, member.id);
 
-      await request(app.getHttpServer())
-        .post(`/api/v1/projects/${key}/members`)
+      const issue = await request(app.getHttpServer())
+        .post(`/api/v1/projects/${key}/issues`)
         .set(auth(manager))
-        .send({ userId: member.id })
+        .send({ type: 'STORY', title: 'Assigned to the member', assigneeId: member.id })
         .expect(201);
-
-      const issue = await owner.issue.create({
-        data: {
-          projectId: BigInt(project.id),
-          number: 1,
-          type: 'STORY',
-          title: 'Assigned to the member',
-          backlogRank: 1000,
-          reporterId: BigInt(manager.id),
-          assigneeId: BigInt(member.id),
-        },
-      });
 
       await request(app.getHttpServer())
         .delete(`/api/v1/projects/${key}/members/${member.id}`)
         .set(auth(manager))
         .expect(204);
 
-      const after = await owner.issue.findUniqueOrThrow({ where: { id: issue.id } });
+      const after = await owner.issue.findUniqueOrThrow({ where: { key: issue.body.key } });
       expect(after.assigneeId).toBeNull();
-      expect(after.reporterId.toString()).toBe(manager.id);
-      expect(after.title).toBe('Assigned to the member');
-    });
-
-    it('refuses to let a team member manage membership', async () => {
-      const key = uniqueKey();
-      await createProject(key);
-      await request(app.getHttpServer())
-        .post(`/api/v1/projects/${key}/members`)
-        .set(auth(manager))
-        .send({ userId: member.id })
-        .expect(201);
-
-      const res = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${key}/members`)
-        .set(auth(member))
-        .send({ userId: outsider.id })
-        .expect(403);
-
-      expect(res.body.code).toBe('FORBIDDEN_ROLE');
     });
   });
 
-  describe('archived projects', () => {
-    it('are hidden from the list unless explicitly requested', async () => {
+  describe('delete', () => {
+    it('lets the project manager archive the project, hiding it behind 404', async () => {
       const key = uniqueKey();
       await createProject(key);
+
       await request(app.getHttpServer())
-        .patch(`/api/v1/projects/${key}`)
+        .delete(`/api/v1/projects/${key}`)
         .set(auth(manager))
-        .send({ isArchived: true })
+        .expect(204);
+
+      await request(app.getHttpServer()).get(`/api/v1/projects/${key}`).set(auth(manager)).expect(404);
+
+      const row = await owner.project.findFirstOrThrow({ where: { key } });
+      expect(row.isArchived).toBe(true);
+      expect(row.archivedAt).not.toBeNull();
+    });
+
+    it('refuses a plain member', async () => {
+      const key = uniqueKey();
+      await createProject(key);
+      await addMember(key, member.id);
+
+      await request(app.getHttpServer())
+        .delete(`/api/v1/projects/${key}`)
+        .set(auth(member))
+        .expect(403);
+    });
+  });
+
+  describe('board layout', () => {
+    it('saves and reads back the board configuration', async () => {
+      const key = uniqueKey();
+      await createProject(key);
+
+      await request(app.getHttpServer())
+        .put(`/api/v1/projects/${key}/board-config`)
+        .set(auth(manager))
+        .send({ config: { swimlane: 'assignee' } })
         .expect(200);
 
-      const hidden = await request(app.getHttpServer()).get('/api/v1/projects').set(auth(manager)).expect(200);
-      expect(hidden.body.items.map((p: { key: string }) => p.key)).not.toContain(key);
-
-      const shown = await request(app.getHttpServer())
-        .get('/api/v1/projects?includeArchived=true')
+      const res = await request(app.getHttpServer())
+        .get(`/api/v1/projects/${key}/board-config`)
         .set(auth(manager))
         .expect(200);
-      expect(shown.body.items.map((p: { key: string }) => p.key)).toContain(key);
+
+      expect(res.body.config).toEqual({ swimlane: 'assignee' });
+      expect(res.body.myRole).toBe('PM');
     });
   });
 });

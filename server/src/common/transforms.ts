@@ -22,3 +22,9 @@ export const ToArray = () =>
     if (value === undefined || value === null || value === '') return undefined;
     return Array.isArray(value) ? value : String(value).split(',').map((part) => part.trim());
   });
+
+export function clampLimit(raw: unknown, fallback = 50, max = 200): number {
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(Math.max(Math.trunc(parsed), 1), max);
+}

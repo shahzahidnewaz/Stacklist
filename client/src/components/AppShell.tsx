@@ -1,9 +1,10 @@
-import { Moon, Sun } from 'lucide-react';
+import { Bell, Moon, Sun } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link as RouterLink, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { useNotificationCount } from '../api/hooks';
 import { useAuth } from '../auth/AuthContext';
 import { useColorMode } from './ThemeModeProvider';
-import { Avatar, AvatarFallback } from './ui/avatar';
+import { Avatar, AvatarFallback, AvatarImage } from './ui/avatar';
 import { Button } from './ui/button';
 import { Separator } from './ui/separator';
 
@@ -11,9 +12,10 @@ const NAV_ITEMS = [
   { to: '/projects', label: 'Projects', end: true },
   { to: '/my-work', label: 'My work', end: false },
   { to: '/dashboard', label: 'Dashboard', end: false },
+  { to: '/notifications', label: 'Notifications', end: false },
+  { to: '/profile', label: 'Profile', end: false },
+  { to: '/help', label: 'Help', end: false },
 ];
-
-const ADMIN_ITEMS = [{ to: '/admin/roles', label: 'Project roles', end: false }];
 
 function initials(fullName: string): string {
   const parts = fullName.trim().split(/\s+/);
@@ -22,43 +24,59 @@ function initials(fullName: string): string {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
+const SEGMENT_LABELS: Record<string, string> = {
+  backlog: 'Backlog',
+  board: 'Board',
+  sprints: 'Sprints',
+  team: 'Team',
+  chat: 'Chat',
+  settings: 'Settings',
+  epics: 'Epics',
+  summary: 'Summary',
+  report: 'Bug report',
+  'team-report': 'Team report',
+  issues: 'Issues',
+  organizations: 'Organizations',
+  notifications: 'Notifications',
+  profile: 'Profile',
+  help: 'Help',
+};
+
 function useBreadcrumbs(): { label: string; to?: string }[] {
   const location = useLocation();
   const segments = location.pathname.split('/').filter(Boolean);
 
-  if (segments.length === 0 || segments[0] !== 'projects') {
-    if (segments[0] === 'dashboard') return [{ label: 'Dashboard' }];
-    if (segments[0] === 'admin') return [{ label: 'Project roles' }];
-    if (segments[0] === 'my-work') return [{ label: 'My work' }];
-    if (segments[0] === 'issues') {
-      return [{ label: 'Projects', to: '/projects' }, { label: segments[1] ?? '' }];
+  if (segments.length === 0) return [{ label: 'Projects' }];
+
+  const crumbs: { label: string; to?: string }[] = [];
+
+  if (segments[0] === 'projects' && segments[1]) {
+    crumbs.push({ label: 'Projects', to: '/projects' });
+    crumbs.push({ label: segments[1], to: `/projects/${segments[1]}/summary` });
+    for (const segment of segments.slice(2)) {
+      crumbs.push({ label: SEGMENT_LABELS[segment] ?? segment });
     }
-    if (segments[0] === 'sprints') {
-      return [{ label: 'Projects', to: '/projects' }, { label: 'Sprint report' }];
-    }
-    return [];
+    return crumbs;
   }
 
-  const crumbs: { label: string; to?: string }[] = [
-    { label: 'Projects', to: segments.length > 1 ? '/projects' : undefined },
-  ];
-  if (segments[1]) {
-    crumbs.push({
-      label: segments[1],
-      to: segments.length > 2 ? `/projects/${segments[1]}` : undefined,
-    });
+  if (segments[0] === 'issues' && segments[1]) {
+    const projectKey = segments[1].split('-')[0];
+    return [
+      { label: 'Projects', to: '/projects' },
+      { label: projectKey, to: `/projects/${projectKey}/summary` },
+      { label: segments[1] },
+    ];
   }
-  if (segments[2]) {
-    const labels: Record<string, string> = {
-      board: 'Board',
-      sprints: 'Sprints',
-      people: 'People',
-      permissions: 'Permissions',
-      epics: 'Epics',
-      summary: 'Summary',
-    };
-    crumbs.push({ label: labels[segments[2]] ?? segments[2] });
+
+  if (segments[0] === 'sprints') {
+    return [{ label: 'Projects', to: '/projects' }, { label: 'Sprint' }];
   }
+
+  if (segments[0] === 'organizations') {
+    return [{ label: 'Projects', to: '/projects' }, { label: 'Organization' }];
+  }
+
+  crumbs.push({ label: SEGMENT_LABELS[segments[0]] ?? segments[0] });
   return crumbs;
 }
 
@@ -67,11 +85,14 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { mode, toggle } = useColorMode();
   const navigate = useNavigate();
   const crumbs = useBreadcrumbs();
+  const counts = useNotificationCount();
 
   async function signOut() {
     await logout();
     navigate('/login', { replace: true });
   }
+
+  const unread = counts.data?.unread ?? 0;
 
   return (
     <div className="flex min-h-screen bg-background">
@@ -102,30 +123,6 @@ export function AppShell({ children }: { children: ReactNode }) {
             </NavLink>
           ))}
         </nav>
-
-        {user?.role === 'ADMIN' && (
-          <nav className="flex flex-col gap-1 p-2" aria-label="Administration">
-            <p className="px-3 py-1 text-xs font-bold tracking-wide text-sidebar-foreground/60 uppercase">
-              Administration
-            </p>
-            {ADMIN_ITEMS.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                className={({ isActive }) =>
-                  `rounded-md px-3 py-2 text-sm font-medium no-underline transition-colors ${
-                    isActive
-                      ? 'bg-sidebar-primary text-white'
-                      : 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground'
-                  }`
-                }
-              >
-                {item.label}
-              </NavLink>
-            ))}
-          </nav>
-        )}
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -157,11 +154,27 @@ export function AppShell({ children }: { children: ReactNode }) {
                 {mode === 'dark' ? <Sun /> : <Moon />}
               </Button>
 
-              <Avatar className="size-7">
-                <AvatarFallback className="bg-primary text-xs font-bold text-primary-foreground">
-                  {initials(user.fullName)}
-                </AvatarFallback>
-              </Avatar>
+              <RouterLink
+                to="/notifications"
+                aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}
+                className="relative inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                <Bell className="size-4" aria-hidden />
+                {unread > 0 && (
+                  <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
+                    {unread > 99 ? '99+' : unread}
+                  </span>
+                )}
+              </RouterLink>
+
+              <RouterLink to="/profile" aria-label="Your profile">
+                <Avatar className="size-7">
+                  {user.hasAvatar && <AvatarImage src={`/api/v1/auth/users/${user.id}/avatar`} alt="" />}
+                  <AvatarFallback className="bg-primary text-xs font-bold text-primary-foreground">
+                    {initials(user.fullName)}
+                  </AvatarFallback>
+                </Avatar>
+              </RouterLink>
 
               <span className="hidden text-sm text-muted-foreground sm:inline">{user.fullName}</span>
 

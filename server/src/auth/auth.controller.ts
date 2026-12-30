@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -11,8 +12,11 @@ import {
   Req,
   Res,
   SetMetadata,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { CookieOptions, Request, Response } from 'express';
 import { ConfigService } from '@nestjs/config';
 import { problems } from '../common/problem-details.exception';
@@ -37,6 +41,7 @@ import {
   UserResponse,
 } from './dto/auth.dto';
 import { CurrentUser, IS_PUBLIC_KEY, type AuthenticatedUser } from './jwt-auth.guard';
+import type { UploadedFile as UploadedFileData } from '../common/uploaded-file';
 import { AllowPasswordReset } from './allow-password-reset.decorator';
 import { Roles } from './roles.decorator';
 
@@ -149,6 +154,41 @@ export class AuthController {
     @Body() dto: ChangePasswordDto,
   ): Promise<void> {
     await this.auth.changePassword(user.id, dto);
+  }
+
+  @ApiBearerAuth()
+  @Post('me/avatar')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 2 * 1024 * 1024 } }))
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({ schema: { type: 'object', properties: { file: { type: 'string', format: 'binary' } } } })
+  @ApiOperation({ summary: 'Upload a profile picture' })
+  async uploadAvatar(
+    @CurrentUser() user: AuthenticatedUser,
+    @UploadedFile() file: UploadedFileData | undefined,
+  ) {
+    return this.auth.saveAvatar(user.id, file);
+  }
+
+  @Public()
+  @Get('users/:id/avatar')
+  @ApiOperation({ summary: 'Profile picture of one user' })
+  async avatar(@Param('id') id: string, @Res() res: Response): Promise<void> {
+    const avatar = await this.auth.readAvatar(parseUserId(id));
+    if (!avatar) {
+      res.status(HttpStatus.NOT_FOUND).end();
+      return;
+    }
+    res.setHeader('Content-Type', avatar.mimeType);
+    res.setHeader('Cache-Control', 'private, max-age=60');
+    res.send(Buffer.from(avatar.data));
+  }
+
+  @ApiBearerAuth()
+  @Delete('me/avatar')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Remove your profile picture' })
+  async removeAvatar(@CurrentUser() user: AuthenticatedUser): Promise<void> {
+    await this.auth.clearAvatar(user.id);
   }
 
   @ApiBearerAuth()

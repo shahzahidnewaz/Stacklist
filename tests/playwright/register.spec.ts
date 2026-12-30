@@ -44,11 +44,11 @@ test('a visitor can register and lands inside the app as a team member', async (
   await page.getByRole('button', { name: 'Create account' }).click();
 
   await expect(page).toHaveURL(/\/projects$/);
-  await expect(page.getByRole('heading', { name: 'Projects' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your organizations' })).toBeVisible();
   await expect(page.getByText(fullName)).toBeVisible();
 
   const row = await owner.user.findUniqueOrThrow({ where: { email } });
-  expect(row.role).toBe('TEAM_MEMBER');
+  expect(row.role).toBe('MEMBER');
   expect(row.mustResetPw).toBe(false);
 });
 

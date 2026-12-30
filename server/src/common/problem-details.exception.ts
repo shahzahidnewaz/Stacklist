@@ -83,6 +83,22 @@ export const problems = {
     });
   },
 
+  notPm(detail = 'Only a project manager may do this.') {
+    return new ProblemException(HttpStatus.FORBIDDEN, {
+      code: 'FORBIDDEN_ROLE',
+      title: 'Only a project manager may do this',
+      detail,
+    });
+  },
+
+  notMember(detail = 'You are not a member of this project.') {
+    return new ProblemException(HttpStatus.FORBIDDEN, {
+      code: 'NOT_A_MEMBER',
+      title: 'You are not a member of this project',
+      detail,
+    });
+  },
+
   notAuthor(detail?: string) {
     return new ProblemException(HttpStatus.FORBIDDEN, {
       code: 'NOT_AUTHOR',
@@ -125,15 +141,6 @@ export const problems = {
     });
   },
 
-  invalidTransition(from: string, to: string) {
-    return new ProblemException(HttpStatus.UNPROCESSABLE_ENTITY, {
-      code: 'INVALID_TRANSITION',
-      title: 'That status change is not allowed',
-      detail: `An issue cannot move from ${from} to ${to}.`,
-      extra: { from, to },
-    });
-  },
-
   assigneeNotMember(detail = 'The assignee must be a member of this project.') {
     return new ProblemException(HttpStatus.UNPROCESSABLE_ENTITY, {
       code: 'ASSIGNEE_NOT_MEMBER',
@@ -145,9 +152,9 @@ export const problems = {
   invalidPoints(value: number) {
     return new ProblemException(HttpStatus.UNPROCESSABLE_ENTITY, {
       code: 'INVALID_POINTS',
-      title: 'Story points must be 1, 2, 3, 5, 8, 13 or 21',
+      title: 'Story points must be 1, 2, 3, 5, 8 or 13',
       detail: `${value} is not an allowed story-point value.`,
-      extra: { field: 'storyPoints', allowed: [1, 2, 3, 5, 8, 13, 21] },
+      extra: { field: 'storyPoints', allowed: [1, 2, 3, 5, 8, 13] },
     });
   },
 
@@ -197,7 +204,7 @@ export const problems = {
     return new ProblemException(HttpStatus.CONFLICT, {
       code: 'ACTIVE_SPRINT_EXISTS',
       title: 'This project already has an active sprint',
-      detail: 'Close the active sprint before starting another.',
+      detail: 'Complete the active sprint before starting another.',
     });
   },
 
@@ -209,15 +216,15 @@ export const problems = {
     });
   },
 
-  sprintClosed(detail = 'A closed sprint is read-only.') {
+  sprintCompleted(detail = 'A completed sprint is read-only.') {
     return new ProblemException(HttpStatus.CONFLICT, {
-      code: 'SPRINT_CLOSED',
-      title: 'This sprint is closed',
+      code: 'SPRINT_COMPLETED',
+      title: 'This sprint is completed',
       detail,
     });
   },
 
-  issueAlreadyInSprint(detail = 'That issue is already in an open sprint.') {
+  issueAlreadyInSprint(detail = 'That issue is already in a sprint.') {
     return new ProblemException(HttpStatus.UNPROCESSABLE_ENTITY, {
       code: 'ISSUE_ALREADY_IN_SPRINT',
       title: 'The issue is already in a sprint',
@@ -233,7 +240,7 @@ export const problems = {
     });
   },
 
-  linkInvalid(detail = 'A bug may only link to a Story in the same project.') {
+  linkInvalid(detail = 'An issue cannot link to itself.') {
     return new ProblemException(HttpStatus.UNPROCESSABLE_ENTITY, {
       code: 'LINK_INVALID',
       title: 'That link is not allowed',
@@ -264,6 +271,46 @@ export const problems = {
       title: 'Too many requests',
       detail: `Slow down and try again in ${retryAfterSeconds} seconds.`,
       extra: { retryAfter: retryAfterSeconds },
+    });
+  },
+
+  invitationAlreadyPending(detail = 'That person already has a pending invitation.') {
+    return new ProblemException(HttpStatus.CONFLICT, {
+      code: 'INVITATION_PENDING',
+      title: 'An invitation is already pending',
+      detail,
+    });
+  },
+
+  needsApproval(detail = 'A project manager must approve this invitation first.') {
+    return new ProblemException(HttpStatus.FORBIDDEN, {
+      code: 'NEEDS_APPROVAL',
+      title: 'This invitation needs approval',
+      detail,
+    });
+  },
+
+  timerRunning(detail = 'The timer is already running on this issue.') {
+    return new ProblemException(HttpStatus.CONFLICT, {
+      code: 'TIMER_RUNNING',
+      title: 'The timer is already running',
+      detail,
+    });
+  },
+
+  timerNotRunning(detail = 'The timer is not running on this issue.') {
+    return new ProblemException(HttpStatus.CONFLICT, {
+      code: 'TIMER_NOT_RUNNING',
+      title: 'The timer is not running',
+      detail,
+    });
+  },
+
+  attachmentTooLarge(detail = 'An attachment may not exceed 5 MB.') {
+    return new ProblemException(HttpStatus.PAYLOAD_TOO_LARGE, {
+      code: 'ATTACHMENT_TOO_LARGE',
+      title: 'The attachment is too large',
+      detail,
     });
   },
 };

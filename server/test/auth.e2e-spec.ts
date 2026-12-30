@@ -32,7 +32,7 @@ describe('Auth', () => {
     await app.close();
   });
 
-  async function createUser(options: { role?: 'ADMIN' | 'PROJECT_MANAGER' | 'TEAM_MEMBER'; isActive?: boolean; mustResetPw?: boolean } = {}) {
+  async function createUser(options: { role?: 'ADMIN' | 'PM' | 'MEMBER'; isActive?: boolean; mustResetPw?: boolean } = {}) {
     const email = `auth-test-${Date.now()}-${Math.floor(Math.random() * 1e6)}@stacklist.local`;
     createdEmails.push(email);
 
@@ -44,7 +44,7 @@ describe('Auth', () => {
         email,
         fullName: 'Auth Test User',
         passwordHash,
-        role: options.role ?? 'TEAM_MEMBER',
+        role: options.role ?? 'MEMBER',
         isActive: options.isActive ?? true,
         mustResetPw: options.mustResetPw ?? false,
       },
@@ -309,12 +309,12 @@ describe('Auth', () => {
       .send({
         email: newEmail,
         fullName: 'New Project Manager',
-        role: 'PROJECT_MANAGER',
+        role: 'PM',
         temporaryPassword: 'TempPass2026',
       })
       .expect(201);
 
-    expect(res.body.role).toBe('PROJECT_MANAGER');
+    expect(res.body.role).toBe('PM');
     expect(res.body.mustResetPw).toBe(true);
 
     const created = await login(newEmail, 'TempPass2026').expect(200);
@@ -375,7 +375,7 @@ describe('Auth', () => {
   });
 
   it('refuses user administration to non-admins', async () => {
-    const member = await createUser({ role: 'TEAM_MEMBER' });
+    const member = await createUser({ role: 'MEMBER' });
     const { body } = await login(member.email).expect(200);
 
     const res = await request(app.getHttpServer())
@@ -461,12 +461,12 @@ describe('Auth', () => {
 
     const res = await register({ email, fullName: 'Role Check', password: 'Stacklist2026' }).expect(200);
 
-    expect(res.body.user.role).toBe('TEAM_MEMBER');
+    expect(res.body.user.role).toBe('MEMBER');
     expect(res.body.user.isActive).toBe(true);
     expect(res.body.user.mustResetPw).toBe(false);
 
     const row = await owner.user.findUniqueOrThrow({ where: { email } });
-    expect(row.role).toBe('TEAM_MEMBER');
+    expect(row.role).toBe('MEMBER');
     expect(row.mustResetPw).toBe(false);
   });
 
